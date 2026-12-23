@@ -34,7 +34,7 @@ export function Everything({ data, onOpen, onRead }: { data: Data; onOpen: (item
           <label htmlFor="find" className="sr">
             Find
           </label>
-          <input id="find" placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />
+          <input id="find" placeholder="Find an email or task" value={find} onChange={(e) => setFind(e.target.value)} />
         </div>
         {groups.map((group) => (
           <section key={group.name} className="group">

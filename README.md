@@ -9,7 +9,7 @@ You say what a session is for. Getrdone reads Gmail and Google Tasks, brings up 
 - **Answers:** ask about anything in your mail. The exact words an answer rests on appear beside it.
 - **Everything:** every open task and your newest emails, sorted into a few plain groups.
 - **Learned:** what it has noticed about how you work. Correct or forget any of it.
-- **Time:** start with "25 minutes, personal" and the minutes left are shown quietly. "Stay with this" leaves only one thing on the page while you do it.
+- **Time:** start with "25 minutes, personal" and the minutes left are shown quietly. "Focus on this" leaves only one thing on the page while you do it.
 - **Sound:** rain, wind, a coffee shop, a meditation bell and slow chords, alone or together, and four keyboard sounds for typing. [Credits](public/sounds/CREDITS.md).
 - **Look:** five backgrounds and four typefaces. You can also type "candle please, with the book font".
 

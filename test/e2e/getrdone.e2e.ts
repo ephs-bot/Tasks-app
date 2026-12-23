@@ -32,7 +32,7 @@ async function say(page: Page, text: string) {
   await box.fill(text);
   await box.press("Enter");
 }
-const pick = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^\\d ${label}`) }).click();
+const pick = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^${label}`) }).click();
 const heard = (page: Page, text: string | RegExp) => expect(page.getByText(text).last()).toBeVisible();
 
 async function nothingSpills(page: Page) {
@@ -86,7 +86,12 @@ test("a session: goal, draft, archive, task steps and undo", async ({ page, goog
   await expect(page.getByText("archives this email")).toBeVisible();
   expect(labels(google(), "m-paint")).toContain("INBOX");
 
-  await say(page, "1");
+  // Choices are plain buttons, big enough for a finger, and writing is always open.
+  await expect(page.getByPlaceholder("Or say it in your own words")).toBeVisible();
+  const choice = page.getByRole("button", { name: /^Fog/ });
+  await expect(choice).toHaveCSS("border-top-style", "solid");
+  expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await choice.click();
   await heard(page, "Priya only needs the one word.");
   await expect(page.getByRole("textbox", { name: /Reply to/ })).toHaveCount(0);
   await pick(page, "Draft it for me");
@@ -334,7 +339,7 @@ test("when Google ends the sign-in, it asks to sign in again", async ({ page, go
 test("background sounds play, repeat and stop", async ({ page, google }) => {
   void google;
   await listen(page);
-  await page.getByRole("button", { name: "Sound off" }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   const panel = page.getByRole("region", { name: "Sound" });
   await nothingSpills(page);
   for (const sound of ["Rain", "Wind", "Coffee shop", "Bell", "Slow chords"]) {
@@ -342,7 +347,7 @@ test("background sounds play, repeat and stop", async ({ page, google }) => {
     await expect(page.locator("footer").getByRole("button", { name: sound })).toBeVisible();
     await expect.poll(() => loudness(page), sound).toBeGreaterThan(0.002);
     await panel.getByRole("button", { name: sound }).click();
-    await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sound", exact: true })).toBeVisible();
   }
 
   // Two together, each with its own volume, which is kept.
@@ -359,12 +364,12 @@ test("background sounds play, repeat and stop", async ({ page, google }) => {
   await panel.getByRole("button", { name: "Rain" }).click();
   await expect(panel.getByRole("slider", { name: "Rain volume" })).toHaveValue("10");
   await panel.getByRole("button", { name: "Quiet" }).click();
-  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sound", exact: true })).toBeVisible();
   await expect.poll(() => loudness(page)).toBeLessThan(0.0001);
 
   await page.route("**/sounds/rain.mp3", (route) => route.fulfill({ body: "not a sound" }));
   await panel.getByRole("button", { name: "Rain" }).click();
-  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sound", exact: true })).toBeVisible();
 });
 
 test("typing sounds like the chosen keyboard, and the choice is kept", async ({ page, google }) => {
@@ -374,7 +379,7 @@ test("typing sounds like the chosen keyboard, and the choice is kept", async ({ 
   await line.pressSequentially("quiet");
   expect(await presses(page)).toEqual([]);
 
-  await page.getByRole("button", { name: "Sound off" }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   for (const keys of ["Crisp", "Clicky", "Typewriter", "Soft"]) {
     const loaded = page.waitForResponse(`**/sounds/keys-${keys.toLowerCase()}.wav`);
     await page.getByRole("region", { name: "Sound" }).getByRole("button", { name: keys }).click();
@@ -416,7 +421,7 @@ test("the time given to a session is shown quietly, and the bell marks its end",
   void google;
   await page.clock.install();
   await listen(page);
-  await page.getByRole("button", { name: "Sound off" }).click();
+  await page.getByRole("button", { name: "Sound", exact: true }).click();
   await page.getByRole("region", { name: "Sound" }).getByRole("button", { name: "Soft" }).click();
   await page.locator("footer").getByRole("button", { name: "Keys" }).click();
   await page.getByRole("button", { name: "25 minutes, personal" }).click();
@@ -443,7 +448,7 @@ test("staying with one thing, then saying it is done", async ({ page, google }) 
   await page.getByRole("button", { name: "Stop the clock" }).click();
   await say(page, "The hallway together");
   await heard(page, "Two things belong to the hallway.");
-  await page.getByRole("button", { name: "Stay with this" }).last().click();
+  await page.getByRole("button", { name: "Focus on this" }).last().click();
   await expect(page.getByRole("heading", { name: "Move the hallway shelf before painting" })).toBeVisible();
   await expect(page.getByText("Two things belong to the hallway.")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open in Google Tasks" })).toBeVisible();
@@ -455,7 +460,7 @@ test("staying with one thing, then saying it is done", async ({ page, google }) 
   await expect(page.getByText("10 minutes left")).toBeVisible();
 
   // Saying so completes nothing until the person picks it.
-  await page.getByRole("button", { name: "Stay with this" }).last().click();
+  await page.getByRole("button", { name: "Focus on this" }).last().click();
   await page.getByRole("button", { name: "I did it" }).click();
   await heard(page, "Well done.");
   expect(task(google(), "k-shelf").status).toBe("needsAction");

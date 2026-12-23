@@ -77,10 +77,10 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
                   ))}
                 {turn?.ask && <p>{turn.ask}</p>}
                 {live && turn.options.length > 0 && (
-                  <div className="options">
+                  <div className="choices">
                     {turn.options.map((option, k) => (
                       <button key={k} onClick={() => onPick(k + 1)} disabled={busy}>
-                        <span className="soft">{k + 1}</span> {option.label}
+                        {option.label}
                         {option.effect && <small>{option.effect}</small>}
                       </button>
                     ))}
@@ -112,7 +112,7 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
             </div>
           );
         })}
-        <WriteLine id="talk" label="Keep writing" placeholder={live(current) ? "Type a number, or write" : "Write"} go="Say it" busy={busy} onType={onType} onSay={onSay} />
+        <WriteLine id="talk" label="Keep writing" placeholder={live(current) ? "Or say it in your own words" : "Write back"} go="Say it" busy={busy} onType={onType} onSay={onSay} />
         <TimeLeft time={time} />
       </div>
     </main>
@@ -163,7 +163,7 @@ function Margin({ sources, onRead, onStay }: { sources: Source[]; onRead: (sourc
               {link.name}
             </a>
           ))}
-          <button onClick={() => onStay(source)}>Stay with this</button>
+          <button onClick={() => onStay(source)}>Focus on this</button>
         </div>
       ))}
       {read}

@@ -64,7 +64,7 @@ export function useSound() {
 }
 type SoundState = ReturnType<typeof useSound>;
 
-export const soundName = ({ on, keys }: SoundState) => (on.length > 1 ? `${on.length} sounds` : (on[0] ?? (keys !== "Off" ? "Keys" : "Sound off")));
+export const soundName = ({ on, keys }: SoundState) => (on.length > 1 ? `${on.length} sounds` : (on[0] ?? (keys !== "Off" ? "Keys" : "Sound")));
 
 export function SoundPanel({ sound }: { sound: SoundState }) {
   const slider = (name: Sound | "Typing") => (
