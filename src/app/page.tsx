@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const PROBLEMS: Record<string, string> = {
   expired: "That sign-in took too long or was already used. Please try again.",
   declined: "Google access was not granted, so nothing was connected.",
-  scopes: "Getrdone needs both Gmail and Google Tasks. Please try again and leave both ticked.",
+  scopes: "Getrdone needs Gmail, Google Tasks and its own folder in Google Drive. Please try again and leave all three ticked.",
   failed: "Google sign-in did not finish. Check the client ID and secret, then try again.",
   revoke:
     "Disconnected here, but Google did not confirm it. You can remove Getrdone at myaccount.google.com/connections.",
@@ -75,7 +75,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
 
       {!result && (
         <>
-          <p>Connect Gmail and Google Tasks. Getrdone changes something only when you press its button, and never sends email.</p>
+          <p>Connect Gmail, Google Tasks and a private folder in Google Drive. Getrdone changes something only when you press its button, and never sends email.</p>
           <Connect label="Connect Google" />
         </>
       )}

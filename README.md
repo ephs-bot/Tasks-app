@@ -14,7 +14,7 @@ Nothing happens until you press a button, and the page can undo the last action 
 Do all of this signed in to the Google account whose mail and tasks you want to use.
 
 1. **Create a project** in the [Google Cloud console](https://console.cloud.google.com/projectcreate).
-2. **Turn on both APIs** in that project: [Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and [Google Tasks](https://console.cloud.google.com/apis/library/tasks.googleapis.com).
+2. **Turn on three APIs** in that project: [Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com), [Google Tasks](https://console.cloud.google.com/apis/library/tasks.googleapis.com) and [Google Drive](https://console.cloud.google.com/apis/library/drive.googleapis.com).
 3. **Describe the app** under [Google Auth platform](https://console.cloud.google.com/auth/overview) > Get started. For the audience, choose **Personal**. Only the account that created the app can then sign in, and Google asks for no review. [This choice can't be changed later](https://support.google.com/cloud/answer/15549945).
    If Personal isn't offered, choose External and add yourself as a test user. Google will then ask you to sign in again every seven days.
 4. **Create a client** under [Clients](https://console.cloud.google.com/auth/clients) > Create client, with the type **Web application**. Add this authorized redirect URI exactly:
@@ -39,7 +39,7 @@ If you host the app, set `APP_URL` to its https address and add `<APP_URL>/auth/
 
 ## How it handles your data
 
-- It asks for `gmail.modify` and `tasks`. Google's Gmail permission also covers sending, but the app has no code that sends email. It can't delete email for good, only move it to Trash.
+- It asks for `gmail.modify`, `tasks` and `drive.appdata`. The Drive permission reaches only a hidden folder that belongs to this app, not your files. It is where the app will keep what it learns. Google's Gmail permission also covers sending, but the app has no code that sends email. It can't delete email for good, only move it to Trash.
 - Mail and tasks are read when the page loads and are not stored.
 - The sign-in is kept in an encrypted cookie in your browser. **Disconnect Google** withdraws the access at Google and deletes the cookie.
 

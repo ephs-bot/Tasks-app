@@ -50,7 +50,7 @@ test("missing and malformed settings are named", () => {
 
 test("sign-in asks for exactly the agreed permissions", () => {
   expect(new URL(beginSignIn(config).url).searchParams.get("scope")).toBe(
-    "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/tasks",
+    "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/drive.appdata",
   );
 });
 

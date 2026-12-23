@@ -4,10 +4,12 @@ import type { Config } from "./config";
 /**
  * gmail.modify reads, archives, moves, trashes and drafts, but cannot delete mail for good.
  * It would also allow sending, which Google does not split out. This app has no code that sends.
+ * drive.appdata reaches only this app's own hidden folder, where it keeps what it learns.
  */
 export const SCOPES = [
   "https://www.googleapis.com/auth/gmail.modify",
   "https://www.googleapis.com/auth/tasks",
+  "https://www.googleapis.com/auth/drive.appdata",
 ];
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
