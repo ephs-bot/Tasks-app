@@ -86,7 +86,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
     }
     if (wantsLookMenu(text)) return setMenu("look");
     const options = lastTurn(talk.entries)?.options ?? [];
-    const number = /^\d$/.test(text) ? Number(text) : options.findIndex((o) => o.label.toLowerCase() === text.toLowerCase()) + 1;
+    const number = options.findIndex((o) => o.label.toLowerCase() === text.toLowerCase()) + 1;
     if (options[number - 1]) return pick(number);
     ask(text);
   };
@@ -149,9 +149,9 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
               Good {part}.{data?.memory.last && ` ${data.memory.last.note}`}
               {back.length > 0 && ` ${back.length === 1 ? `“${back[0].title}” is` : `${back.length} things you set aside are`} back today.`}
             </p>
-            <p>What is this page for {part === "evening" ? "tonight" : "today"}?</p>
-            <WriteLine id="goal" label="Your goal for this session" placeholder="Start typing" go="Begin" busy={!talk.ready || talk.busy} onType={() => setTyping(true)} onSay={say} />
-            <div className="starts">
+            <p>What would you like to do {part === "evening" ? "tonight" : "today"}?</p>
+            <WriteLine id="goal" label="Your goal for this session" placeholder="Say it in your own words" go="Begin" busy={!talk.ready || talk.busy} onType={() => setTyping(true)} onSay={say} />
+            <div className="starts choices">
               {STARTS.map((start) => (
                 <button key={start} onClick={() => ask(start)}>
                   {start}

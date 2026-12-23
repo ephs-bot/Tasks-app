@@ -47,7 +47,7 @@ body { margin: 0; }
 .arrive > * { max-width: 640px; }
 .arrive h1 { margin-bottom: 26px; }
 .arrive p { margin-bottom: 22px; }
-.starts { display: flex; flex-direction: column; align-items: flex-start; margin-top: 18px; color: var(--soft); }
+.starts { margin-top: 18px; }
 
 /* Talk */
 .talk { padding: 64px 40px 22vh; display: flex; flex-direction: column; gap: 26px; }
@@ -61,9 +61,10 @@ body { margin: 0; }
 .words p { text-wrap: pretty; white-space: pre-wrap; }
 .result { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; }
 .app .words > .result + .result { margin-top: 0; }
-.options { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 28px; }
-.options button { max-width: 100%; }
-.options small { display: block; max-width: 34ch; font-size: 0.8em; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; }
+.choices { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+.app .choices button { max-width: 100%; padding: 8px 16px; border: 1px solid color-mix(in srgb, var(--me) 55%, transparent); border-radius: 10px; background: var(--panel); }
+.app .choices button:hover:enabled { border-color: var(--me); text-decoration-line: none; }
+.choices small { display: block; max-width: 34ch; font-size: 0.8em; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; }
 .draft textarea { margin-top: 8px; }
 .margin { font-size: 0.89em; line-height: 1.6; }
 .source { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -90,7 +91,7 @@ body { margin: 0; }
 
 /* Everything */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; margin-top: 6px; }
-.filters input { flex: 1 1 160px; }
+.filters input { flex: 1 1 250px; }
 .group { margin-top: 20px; }
 .group h2 { font-weight: 400; font-size: 0.89em; color: var(--soft); }
 .app .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 160px 230px; gap: 20px; align-items: center; padding: 4px 0; }
