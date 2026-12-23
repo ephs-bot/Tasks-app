@@ -64,7 +64,7 @@ export async function finishSignIn(
   config: Config,
   code: string,
   verifier: string,
-): Promise<{ refreshToken: string } | { problem: "scopes" }> {
+): Promise<{ refreshToken: string; accessToken: string } | { problem: "scopes" }> {
   const token = await requestToken(config, {
     grant_type: "authorization_code",
     code,
@@ -78,7 +78,7 @@ export async function finishSignIn(
     return { problem: "scopes" };
   }
   if (!token.refresh_token) throw new Error("Google did not return a refresh token");
-  return { refreshToken: token.refresh_token };
+  return { refreshToken: token.refresh_token, accessToken: token.access_token };
 }
 
 const accessTokens = new Map<string, { token: string; expiresAt: number }>();

@@ -103,6 +103,11 @@ export const header = (message: GmailMessage, name: string) =>
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
 const decode = (text: string) => text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]);
 
+/** The address of the account that signed in. */
+export async function readAccount(accessToken: string): Promise<string> {
+  return (await get<{ emailAddress: string }>(accessToken, GMAIL, "profile")).emailAddress;
+}
+
 /** One page of inbox conversations, newest first. */
 export async function readInbox(
   accessToken: string,
