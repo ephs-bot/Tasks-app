@@ -198,10 +198,11 @@ export async function talk(
           current.items.push(item);
         }
       }
-      said.push(item ? `The person opened this from the list of everything:\n${itemLine(item, today)}` : "The item they opened is no longer there.");
+      said.push(item ? `The person means this one:\n${itemLine(item, today)}` : "The item they opened is no longer there.");
     }
     if (request.option) said.push(`The person picked option ${request.option}. ${await carryOut(request.option)}`);
     if (current.hasDraft && request.draft && !request.option) said.push(`The draft on the page now reads:\n<draft>\n${request.draft}\n</draft>`);
+    if (!opening) said.push(`<now>${new Intl.DateTimeFormat("en-US", { timeZone: request.timeZone, hour: "numeric", minute: "2-digit" }).format(new Date())}</now>`);
     said.push(`<person>${request.text}</person>`);
 
     current.messages.push({

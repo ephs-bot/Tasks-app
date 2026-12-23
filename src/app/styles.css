@@ -78,6 +78,16 @@ body { margin: 0; }
 .waiting { animation: breathe 3.2s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
 
+.time { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
+.time span { font-variant-numeric: tabular-nums; }
+
+/* One thing */
+.one { padding-top: 26vh; }
+.one > * { max-width: 640px; }
+.app .one h1 { margin: 12px 0 14px; font-size: 1.5em; line-height: 1.4; text-wrap: balance; }
+.one .time { margin-top: 26px; }
+.after { display: flex; gap: 0 28px; margin-top: 26px; }
+
 /* Everything */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; margin-top: 6px; }
 .filters input { flex: 1 1 160px; }
@@ -117,6 +127,13 @@ body { margin: 0; }
 .faces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
 footer.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 26px; padding: 8px 40px 14px; font-size: 0.89em; color: var(--foot, var(--soft)); transition: opacity 0.8s; }
 footer.quiet { opacity: 0.12; }
+footer.quiet:is(:hover, :focus-within) { opacity: 1; }
+.looks { max-height: 70vh; overflow-y: auto; }
+.sounds { display: grid; }
+.sounds > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: center; min-height: 44px; }
+.sounds button { justify-self: start; }
+.app input[type="range"] { width: 100%; accent-color: var(--me); }
+.app input[type="range"]:focus-visible { outline: 2px solid var(--me); outline-offset: -8px; }
 footer nav { display: flex; gap: 0 22px; margin-right: auto; }
 
 @media (max-width: 820px) {

@@ -4,17 +4,21 @@ import { useCallback, useEffect, useState } from "react";
 import type { Everything as Data } from "@/app/api/everything/route";
 import { dayIn, type Item } from "@/lib/items";
 import { BACKGROUNDS, LOOK_COOKIE, lookFromWords, lookToCookie, slug, TYPEFACES, wantsLookMenu, type Look } from "@/lib/looks";
-import { chooseKeys, KEYS, listenForTyping, play, SOUNDS, type Keys, type Sound } from "@/lib/sound";
+import type { Source } from "@/lib/assistant/types";
+import { ringOnce } from "@/lib/sound";
+import { minutesFromWords } from "@/lib/timer";
 import { Everything } from "./Everything";
 import { Learned } from "./Learned";
 import { fromItem, fromSource, Reader, type Reading } from "./Reader";
+import { OneThing } from "./OneThing";
 import { Scene } from "./Scene";
+import { soundName, SoundPanel, useSound } from "./SoundPanel";
 import { Talk } from "./Talk";
+import { useTimer } from "./TimeLeft";
 import { lastTurn, useTalk } from "./useTalk";
 import { WriteLine } from "./WriteLine";
 
 const STARTS = ["25 minutes, personal", "An hour of work", "Show me what I've forgotten", "Just explore"];
-const KEYS_CHOICE = "getrdone-keys";
 type Screen = "Talk" | "Everything" | "Learned";
 
 export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: string }) {
@@ -23,8 +27,9 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   const [screen, setScreen] = useState<Screen>("Talk");
   const [reading, setReading] = useState<Reading[] | null>(null);
   const [menu, setMenu] = useState<"look" | "sound" | null>(null);
-  const [sound, setSound] = useState<Sound>("Quiet");
-  const [keys, setKeys] = useState<Keys>("Off");
+  const [staying, setStaying] = useState<Source | null>(null);
+  const sound = useSound();
+  const time = useTimer(ringOnce);
   const [typing, setTyping] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
   const [data, setData] = useState<Data | null>(null);
@@ -44,25 +49,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
     // The date depends on where the person is, so it is only known in the browser.
     setNow(new Date());
     void load();
-    const stopListening = listenForTyping();
-    const kept = KEYS.find((name) => name === localStorage.getItem(KEYS_CHOICE));
-    if (kept && kept !== "Off") void chooseKeys(kept).then((loaded) => loaded && setKeys(kept));
-    return () => {
-      stopListening();
-      void play("Quiet");
-    };
   }, [load]);
-
-  const changeSound = (name: Sound) => {
-    setSound(name);
-    void play(name).then((loaded) => loaded || setSound("Quiet"));
-  };
-
-  const changeKeys = (name: Keys) => {
-    setKeys(name);
-    localStorage.setItem(KEYS_CHOICE, name);
-    void chooseKeys(name).then((loaded) => loaded || setKeys("Off"));
-  };
 
   const changeLook = (change: Partial<Look>) => {
     const next = { ...look, ...change };
@@ -73,12 +60,20 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   const go = (next: Screen) => {
     setScreen(next);
     setReading(null);
+    setStaying(null);
     if (next !== "Talk") void load();
   };
 
   const pick = (number: number) => {
     const option = lastTurn(talk.entries)?.options[number - 1];
     if (option) void talk.ask({ text: option.label, option: number });
+  };
+
+  /** The first words say what the session is for, and often how long it may take. */
+  const ask = (text: string) => {
+    const minutes = talk.entries.length ? null : minutesFromWords(text);
+    if (minutes) time.start(minutes);
+    void talk.ask({ text });
   };
 
   const say = (text: string) => {
@@ -93,7 +88,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
     const options = lastTurn(talk.entries)?.options ?? [];
     const number = /^\d$/.test(text) ? Number(text) : options.findIndex((o) => o.label.toLowerCase() === text.toLowerCase()) + 1;
     if (options[number - 1]) return pick(number);
-    void talk.ask({ text });
+    ask(text);
   };
 
   const open = (item: Pick<Item, "kind" | "id" | "title">) => {
@@ -124,12 +119,25 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   );
 
   return (
-    <div className={`app bg-${slug(look.background)} f-${slug(look.typeface)} ${screen !== "Talk" || reading ? "over" : talk.entries.length ? "busy" : ""}`} onMouseMove={() => typing && setTyping(false)}>
+    <div className={`app bg-${slug(look.background)} f-${slug(look.typeface)} ${screen !== "Talk" || reading || staying ? "over" : talk.entries.length ? "busy" : ""}`} onMouseMove={() => typing && setTyping(false)}>
       <Scene background={look.background} />
 
       {reading && <Reader items={reading} busy={talk.busy} onTalk={open} onClose={() => setReading(null)} />}
 
-      {!reading && screen === "Talk" && talk.entries.length > 0 && <Talk talk={talk} date={date} onType={() => setTyping(true)} onSay={say} onPick={pick} onRead={(sources) => setReading(sources.map(fromSource))} />}
+      {staying && (
+        <OneThing
+          source={staying}
+          time={time}
+          busy={talk.busy}
+          onClose={() => setStaying(null)}
+          onDone={() => {
+            setStaying(null);
+            void talk.ask({ text: `I did “${staying.title}”`, about: staying.item });
+          }}
+        />
+      )}
+
+      {!reading && !staying && screen === "Talk" && talk.entries.length > 0 && <Talk talk={talk} date={date} onType={() => setTyping(true)} onSay={say} onPick={pick} onRead={(sources) => setReading(sources.map(fromSource))} onStay={setStaying} time={time} />}
 
       {screen === "Talk" && talk.entries.length === 0 && (
         <main>
@@ -145,7 +153,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
             <WriteLine id="goal" label="Your goal for this session" placeholder="Start typing" go="Begin" busy={!talk.ready || talk.busy} onType={() => setTyping(true)} onSay={say} />
             <div className="starts">
               {STARTS.map((start) => (
-                <button key={start} onClick={() => talk.ask({ text: start })}>
+                <button key={start} onClick={() => ask(start)}>
                   {start}
                 </button>
               ))}
@@ -193,34 +201,9 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
         </section>
       )}
 
-      {menu === "sound" && (
-        <section className="bar" aria-label="Sound">
-          <div className="looks">
-            <div>
-              <h2>Background</h2>
-              <div className="faces">
-                {SOUNDS.map((name) => (
-                  <button key={name} aria-pressed={name === sound} onClick={() => changeSound(name)}>
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <h2>Typing</h2>
-              <div className="faces">
-                {KEYS.map((name) => (
-                  <button key={name} aria-pressed={name === keys} onClick={() => changeKeys(name)}>
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
+      {menu === "sound" && <SoundPanel sound={sound} />}
 
-      <footer className={`bar${typing ? " quiet" : ""}`}>
+      <footer className={`bar${typing || (staying && !menu) ? " quiet" : ""}`}>
         <nav aria-label="Main">
           {(["Talk", "Everything", "Learned"] as const).map((name) => (
             <button key={name} aria-current={name === screen ? "page" : undefined} onClick={() => go(name)}>
@@ -229,7 +212,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
           ))}
         </nav>
         <button aria-expanded={menu === "sound"} onClick={() => setMenu(menu === "sound" ? null : "sound")}>
-          {sound !== "Quiet" ? sound : keys !== "Off" ? "Keys" : "Sound off"}
+          {soundName(sound)}
         </button>
         <button aria-expanded={menu === "look"} onClick={() => setMenu(menu === "look" ? null : "look")}>
           Look

@@ -341,7 +341,23 @@ test("background sounds play, repeat and stop", async ({ page, google }) => {
     await panel.getByRole("button", { name: sound }).click();
     await expect(page.locator("footer").getByRole("button", { name: sound })).toBeVisible();
     await expect.poll(() => loudness(page), sound).toBeGreaterThan(0.002);
+    await panel.getByRole("button", { name: sound }).click();
+    await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
   }
+
+  // Two together, each with its own volume, which is kept.
+  await panel.getByRole("button", { name: "Bell" }).click();
+  await panel.getByRole("button", { name: "Rain" }).click();
+  await expect(page.locator("footer").getByRole("button", { name: "2 sounds" })).toBeVisible();
+  await nothingSpills(page);
+  await expect.poll(() => loudness(page)).toBeGreaterThan(0.01);
+  await page.waitForTimeout(2000);
+  const usual = await loudness(page);
+  await panel.getByRole("slider", { name: "Rain volume" }).fill("10");
+  await expect.poll(() => loudness(page)).toBeLessThan(usual / 4);
+  await panel.getByRole("button", { name: "Rain" }).click();
+  await panel.getByRole("button", { name: "Rain" }).click();
+  await expect(panel.getByRole("slider", { name: "Rain volume" })).toHaveValue("10");
   await panel.getByRole("button", { name: "Quiet" }).click();
   await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
   await expect.poll(() => loudness(page)).toBeLessThan(0.0001);
@@ -394,4 +410,55 @@ test("typing sounds like the chosen keyboard, and the choice is kept", async ({ 
     await page.getByRole("textbox").last().press("a");
     return (await presses(page)).length;
   }).toBeGreaterThan(0);
+});
+
+test("the time given to a session is shown quietly, and the bell marks its end", async ({ page, google }) => {
+  void google;
+  await page.clock.install();
+  await listen(page);
+  await page.getByRole("button", { name: "Sound off" }).click();
+  await page.getByRole("region", { name: "Sound" }).getByRole("button", { name: "Soft" }).click();
+  await page.locator("footer").getByRole("button", { name: "Keys" }).click();
+  await page.getByRole("button", { name: "25 minutes, personal" }).click();
+  await heard(page, "Something that slipped.");
+  await expect(page.getByText("25 minutes left")).toBeVisible();
+  await page.clock.runFor("05:00");
+  await expect(page.getByText("20 minutes left")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("20 minutes left")).toBeVisible();
+  // Nothing is said about time later in a session.
+  await say(page, "Any newsletters? I have an hour");
+  await expect(page.getByText("20 minutes left")).toBeVisible();
+  await page.clock.fastForward("20:01");
+  await expect(page.getByText("Your 25 minutes are up.")).toBeVisible();
+  await page.getByRole("button", { name: "5 more minutes" }).click();
+  await expect(page.getByText("5 minutes left")).toBeVisible();
+  await page.getByRole("button", { name: "Stop the clock" }).click();
+  await expect(page.getByText(/minutes left/)).toHaveCount(0);
+});
+
+test("staying with one thing, then saying it is done", async ({ page, google }) => {
+  await say(page, "An hour of work");
+  await expect(page.getByText("60 minutes left")).toBeVisible();
+  await page.getByRole("button", { name: "Stop the clock" }).click();
+  await say(page, "The hallway together");
+  await heard(page, "Two things belong to the hallway.");
+  await page.getByRole("button", { name: "Stay with this" }).last().click();
+  await expect(page.getByRole("heading", { name: "Move the hallway shelf before painting" })).toBeVisible();
+  await expect(page.getByText("Two things belong to the hallway.")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open in Google Tasks" })).toBeVisible();
+  await nothingSpills(page);
+  await page.getByRole("button", { name: "Give it 10 minutes" }).click();
+  await expect(page.getByText("10 minutes left")).toBeVisible();
+  await page.getByRole("button", { name: "Back to the page" }).click();
+  await heard(page, "Two things belong to the hallway.");
+  await expect(page.getByText("10 minutes left")).toBeVisible();
+
+  // Saying so completes nothing until the person picks it.
+  await page.getByRole("button", { name: "Stay with this" }).last().click();
+  await page.getByRole("button", { name: "I did it" }).click();
+  await heard(page, "Well done.");
+  expect(task(google(), "k-shelf").status).toBe("needsAction");
+  await pick(page, "Complete it");
+  await expect.poll(() => task(google(), "k-shelf").status).toBe("completed");
 });

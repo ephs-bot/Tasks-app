@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { actionSchema, describeAll, problemWith, type Action } from "../src/lib/assistant/actions";
 import { groupItems, isReading, sayDay, taskItems, type Item } from "../src/lib/items";
 import { lookFromCookie, lookFromWords, wantsLookMenu } from "../src/lib/looks";
+import { minutesFromWords, sayLeft } from "../src/lib/timer";
 import { driveStore } from "../src/lib/memory/drive";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -89,4 +90,12 @@ test("memory is created once, then updated in place", async () => {
   await add("2");
   expect((await store.read()).facts.map((f) => f.id)).toEqual(["1", "2"]);
   expect(methods.filter((m) => m !== "GET")).toEqual(["POST", "PATCH"]);
+});
+
+test("the length of a session is read from the person's words", () => {
+  const lengths = { "25 minutes, personal": 25, "An hour of work": 60, "half an hour": 30, "an hour and a half": 90, "1.5 hours": 90, "1 hour 20 minutes": 80, "a 45-minute session": 45, "ten mins": 10, "two hours for the house": 120, "Just explore": null, "Show me what I've forgotten": null, "in 2026": null, "500 minutes": null };
+  for (const [words, minutes] of Object.entries(lengths)) expect(minutesFromWords(words), words).toBe(minutes);
+  expect(sayLeft({ asked: 25, ends: 90_000 }, 0)).toBe("2 minutes left");
+  expect(sayLeft({ asked: 25, ends: 30_000 }, 0)).toBe("The last minute");
+  expect(sayLeft({ asked: 25, ends: 0 }, 0)).toBe("Your 25 minutes are up.");
 });

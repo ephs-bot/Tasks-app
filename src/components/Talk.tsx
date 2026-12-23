@@ -3,11 +3,12 @@
 import { useEffect, useRef } from "react";
 import type { Source } from "@/lib/assistant/types";
 import { lastTurn, type Entry, type useTalk } from "./useTalk";
+import { TimeLeft, type useTimer } from "./TimeLeft";
 import { WriteLine } from "./WriteLine";
 
-type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => void; onSay: (text: string) => void; onPick: (number: number) => void; onRead: (sources: Source[]) => void };
+type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => void; onSay: (text: string) => void; onPick: (number: number) => void; onRead: (sources: Source[]) => void; onStay: (source: Source) => void; time: ReturnType<typeof useTimer> };
 
-export function Talk({ talk, date, onType, onSay, onPick, onRead }: Props) {
+export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }: Props) {
   const { entries, draft, setDraft, busy } = talk;
   const scroller = useRef<HTMLElement>(null);
   const current = lastTurn(entries);
@@ -29,7 +30,10 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead }: Props) {
       <div className="page talk">
         <div className="dateline">
           <h1>{date}</h1>
-          <button className="small" onClick={talk.startOver}>
+          <button className="small" onClick={() => {
+              talk.startOver();
+              time.clear();
+            }}>
             New session
           </button>
         </div>
@@ -104,11 +108,12 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead }: Props) {
                   </div>
                 )}
               </div>
-              {turn && <Margin sources={turn.sources.filter((source) => !shownLater(entries, index, source))} onRead={onRead} />}
+              {turn && <Margin sources={turn.sources.filter((source) => !shownLater(entries, index, source))} onRead={onRead} onStay={onStay} />}
             </div>
           );
         })}
         <WriteLine id="talk" label="Keep writing" placeholder={live(current) ? "Type a number, or write" : "Write"} go="Say it" busy={busy} onType={onType} onSay={onSay} />
+        <TimeLeft time={time} />
       </div>
     </main>
   );
@@ -120,7 +125,7 @@ const live = (turn: ReturnType<typeof lastTurn>) => !!turn?.options.length;
 const shownLater = (entries: Entry[], index: number, source: Source) =>
   entries.slice(index + 1).some((e) => e.who === "app" && e.turn?.sources.some((s) => s.item.kind === source.item.kind && s.item.id === source.item.id));
 
-function Margin({ sources, onRead }: { sources: Source[]; onRead: (sources: Source[]) => void }) {
+function Margin({ sources, onRead, onStay }: { sources: Source[]; onRead: (sources: Source[]) => void; onStay: (source: Source) => void }) {
   if (!sources.length) return null;
   const read = sources.length > 1 && (
     <button className="mine" onClick={() => onRead(sources)}>
@@ -158,6 +163,7 @@ function Margin({ sources, onRead }: { sources: Source[]; onRead: (sources: Sour
               {link.name}
             </a>
           ))}
+          <button onClick={() => onStay(source)}>Stay with this</button>
         </div>
       ))}
       {read}

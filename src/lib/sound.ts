@@ -1,19 +1,25 @@
-export const SOUNDS = ["Quiet", "Rain", "Wind", "Coffee shop", "Bell", "Slow chords"] as const;
+export const SOUNDS = ["Rain", "Wind", "Coffee shop", "Bell", "Slow chords"] as const;
 export type Sound = (typeof SOUNDS)[number];
 export const KEYS = ["Off", "Soft", "Crisp", "Clicky", "Typewriter"] as const;
 export type Keys = (typeof KEYS)[number];
 
 /** Recordings (credits in public/sounds/CREDITS.md). Each repeats every `period` seconds, with a little extra at the end so the join is never heard. */
-const RECORDINGS: Partial<Record<Sound, { file: string; period: number; volume: number }>> = {
-  Rain: { file: "rain.mp3", period: 60, volume: 0.5 },
-  Wind: { file: "wind.mp3", period: 13.34, volume: 0.5 },
-  "Coffee shop": { file: "coffee-shop.mp3", period: 15.1627, volume: 0.4 },
+const RECORDINGS: Partial<Record<Sound, { file: string; period: number }>> = {
+  Rain: { file: "rain.mp3", period: 60 },
+  Wind: { file: "wind.mp3", period: 13.34 },
+  "Coffee shop": { file: "coffee-shop.mp3", period: 15.1627 },
 };
 
 let shared: AudioContext | null = null;
-let background: GainNode | null = null;
+const playing = new Map<Sound, GainNode>();
 let clicks: { buffer: AudioBuffer; out: GainNode } | null = null;
 let chosenKeys: Keys = "Off";
+let keysVolume = 0;
+
+/** What volume to start at, out of 100. */
+export const USUAL = 70;
+/** Quiet settings need finer steps than loud ones. The usual setting leaves a sound as loud as it was made. */
+const strength = (volume: number) => (volume / USUAL) ** 1.6;
 
 /** Browsers only allow sound after a tap or a key press, and phones stop it when the app is left. */
 function wake(): AudioContext {
@@ -81,51 +87,79 @@ function chords(context: AudioContext, out: AudioNode): void {
   });
 }
 
-/** Changes the background sound. Resolves to false when it couldn't be loaded. */
-export async function play(sound: Sound): Promise<boolean> {
-  const before = background;
-  background = null;
-  if (before && shared) {
-    before.gain.cancelScheduledValues(shared.currentTime);
-    before.gain.setTargetAtTime(0, shared.currentTime, 0.15);
-    setTimeout(() => before.disconnect(), 1000);
-  }
-  if (sound === "Quiet") return true;
+const FULL: Record<Sound, number> = { Rain: 0.5, Wind: 0.5, "Coffee shop": 0.4, Bell: 0.25, "Slow chords": 0.1 };
 
+function fadeOut(out: GainNode): void {
+  out.gain.cancelScheduledValues(0);
+  out.gain.setTargetAtTime(0, out.context.currentTime, 0.15);
+  setTimeout(() => out.disconnect(), 1000);
+}
+
+export function stop(sound: Sound): void {
+  const out = playing.get(sound);
+  playing.delete(sound);
+  if (out) fadeOut(out);
+}
+
+/** Adds a sound to what is playing. Resolves to false when it couldn't be loaded. */
+export async function play(sound: Sound, volume: number): Promise<boolean> {
+  stop(sound);
   const context = wake();
-  const out = (background = context.createGain());
-  const recording = RECORDINGS[sound];
-  const rise = (volume: number, seconds: number) => {
+  const out = context.createGain();
+  const level = context.createGain();
+  level.gain.value = strength(volume);
+  playing.set(sound, level);
+  out.connect(level).connect(context.destination);
+  const rise = (seconds: number) => {
     out.gain.setValueAtTime(0, context.currentTime);
-    out.gain.linearRampToValueAtTime(volume, context.currentTime + seconds);
+    out.gain.linearRampToValueAtTime(FULL[sound], context.currentTime + seconds);
   };
-  out.connect(context.destination);
+  const recording = RECORDINGS[sound];
   if (sound === "Bell") {
-    rise(0.25, 0.01);
+    rise(0.01);
     repeat(context, bell(context), out);
   } else if (!recording) {
-    rise(0.1, 3);
+    rise(3);
     chords(context, out);
   } else {
     try {
       const buffer = await fetchSound(context, recording.file);
-      if (background !== out) return true;
-      rise(recording.volume, 2);
+      if (playing.get(sound) !== level) return true;
+      rise(2);
       repeat(context, buffer, out, { period: recording.period });
       // A second, slightly slower copy, so that the ear doesn't learn the loop.
       repeat(context, buffer, out, { period: recording.period, rate: 0.93, from: recording.period / 2 });
     } catch {
-      if (background !== out) return true;
-      background = null;
+      if (playing.get(sound) !== level) return true;
+      playing.delete(sound);
       return false;
     }
   }
   return true;
 }
 
+export function setVolume(sound: Sound, volume: number): void {
+  const level = playing.get(sound);
+  level?.gain.setTargetAtTime(strength(volume), level.context.currentTime, 0.05);
+}
+
+/** One stroke of the bell, when the time is up. Silent for someone who has no sound on. */
+export function ringOnce(): void {
+  if (!playing.size && chosenKeys === "Off") return;
+  const context = wake();
+  if (context.state !== "running") return;
+  const source = context.createBufferSource();
+  const out = context.createGain();
+  source.buffer = bell(context);
+  out.gain.value = FULL.Bell;
+  source.connect(out).connect(context.destination);
+  source.start();
+}
+
 /** Chooses what typing sounds like. Loaded ahead, so that a key never waits for it. Resolves to false when it couldn't be loaded. */
-export async function chooseKeys(keys: Keys): Promise<boolean> {
+export async function chooseKeys(keys: Keys, volume: number): Promise<boolean> {
   chosenKeys = keys;
+  keysVolume = volume;
   clicks = null;
   if (keys === "Off") return true;
   const context = wake();
@@ -133,13 +167,18 @@ export async function chooseKeys(keys: Keys): Promise<boolean> {
     const buffer = await fetchSound(context, `keys-${keys.toLowerCase()}.wav`);
     if (chosenKeys !== keys) return true;
     const out = context.createGain();
-    out.gain.value = 0.5;
+    out.gain.value = 0.5 * strength(keysVolume);
     out.connect(context.destination);
     clicks = { buffer, out };
     return true;
   } catch {
     return chosenKeys !== keys;
   }
+}
+
+export function setKeysVolume(volume: number): void {
+  keysVolume = volume;
+  if (clicks) clicks.out.gain.value = 0.5 * strength(volume);
 }
 
 /** Every keys file holds eleven presses of 0.15 seconds: eight letters, then space, enter and delete. */
