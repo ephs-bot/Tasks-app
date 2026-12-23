@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type InboxItem, readInbox, readThread, searchMail } from "../google";
 import { capital, dayIn, emailItems, sayDay, sayPast, shorten, workPlace, type Item } from "../items";
 import type { Memory, MemoryStore } from "../memory";
+import { splitNames, withoutNames } from "../names";
 import { ReconnectError } from "../oauth";
 import { seal, unseal } from "../seal";
 import { actionSchema, describeAll, GROUP, perform, problemWith, type Action, type Places } from "./actions";
@@ -34,8 +35,8 @@ type State = {
 };
 
 const replySchema = z.object({
-  say: z.string().min(1).describe("What you want to say, in a sentence or a few"),
-  sources: z.array(z.string()).max(GROUP).optional().describe("Refs of the emails and tasks you are talking about, shown beside your words"),
+  say: z.string().min(1).describe("What you want to say, in a sentence or a few. Name an email or task as [words](ref), such as: Priya is holding [your paint order](e3)."),
+  sources: z.array(z.string()).max(GROUP).optional().describe("Refs of the emails and tasks you are talking about, which the person can open"),
   quotes: z
     .array(z.object({ ref: z.string(), text: z.string().min(1).max(400) }))
     .max(GROUP)
@@ -241,7 +242,7 @@ export async function talk(
         if (problems.length) {
           results[replyIndex] = { ...results[replyIndex], is_error: true, content: `Not shown. Fix this and reply again:\n${problems.join("\n")}` };
         } else {
-          place = reply.place;
+          place = reply.place && withoutNames(reply.place);
           turn = show(reply, current, today, request.timeZone, noted);
           Object.assign(current, {
             owed: results,
@@ -344,7 +345,7 @@ async function askOnce(client: Anthropic, messages: Message[], emit: (event: Tal
     });
     stream.on("inputJson", (_, snapshot) => {
       const say = calling === "reply" && (snapshot as { say?: unknown } | undefined)?.say;
-      if (typeof say === "string" && say) emit({ type: "say", text: say });
+      if (typeof say === "string" && say) emit({ type: "say", text: withoutNames(say) });
     });
     try {
       const message = await stream.finalMessage();
@@ -359,12 +360,16 @@ async function askOnce(client: Anthropic, messages: Message[], emit: (event: Tal
   }
 }
 
+/** Everything a reply is about: what it lists, and what it names in passing. */
+const sourcesOf = (reply: z.infer<typeof replySchema>) => [...new Set([...(reply.sources ?? []), ...splitNames(`${reply.say}\n${reply.ask ?? ""}`).flatMap((part) => part.ref ?? [])])];
+
 function check(reply: z.infer<typeof replySchema>, state: State): string[] {
   const known = (ref: string) => state.items.some((i) => i.ref === ref);
-  const problems = (reply.sources ?? []).filter((ref) => !known(ref)).map((ref) => `sources: ${ref} doesn't exist`);
+  const problems = sourcesOf(reply).filter((ref) => !known(ref)).map((ref) => `${ref} doesn't exist`);
+  if (sourcesOf(reply).length > GROUP) problems.push(`That is about more than ${GROUP} emails or tasks. Take fewer at a time`);
   if (reply.draft && state.items.find((i) => i.ref === reply.draft!.ref)?.kind !== "email") problems.push("draft.ref must be an email");
   for (const { ref, text } of reply.quotes ?? []) {
-    if (!reply.sources?.includes(ref)) problems.push(`quotes: ${ref} must be listed in sources`);
+    if (!sourcesOf(reply).includes(ref)) problems.push(`quotes: ${ref} must be listed in sources`);
     else if (!readOf(ref, state).includes(plain(text))) problems.push(`quotes: those aren't the exact words of ${ref}. Open it and copy them, or leave the quote out`);
   }
   for (const option of reply.options ?? []) {
@@ -380,12 +385,13 @@ function check(reply: z.infer<typeof replySchema>, state: State): string[] {
 
 function show(reply: z.infer<typeof replySchema>, state: State, today: string, timeZone: string, noted: string[]): Turn {
   const find = (ref: string) => state.items.find((i) => i.ref === ref)!;
+  const sources = sourcesOf(reply);
   return {
     say: reply.say,
     ask: reply.ask || undefined,
-    sources: (reply.sources ?? []).map((ref) => ({ ...sourceOf(find(ref), today, timeZone), quote: reply.quotes?.find((q) => q.ref === ref)?.text })),
+    sources: sources.map((ref) => ({ ...sourceOf(find(ref), today, timeZone), quote: reply.quotes?.find((q) => q.ref === ref)?.text })),
     draft: reply.draft && { to: find(reply.draft.ref).where, text: reply.draft.text },
-    options: (reply.options ?? []).map(({ label, actions = [] }) => ({ label, effect: describeAll(actions, state.items, today, reply.sources?.length === 1 ? reply.sources[0] : undefined) })),
+    options: (reply.options ?? []).map(({ label, actions = [] }) => ({ label, effect: describeAll(actions, state.items, today, sources.length === 1 ? sources[0] : undefined) })),
     noted,
   };
 }
@@ -396,6 +402,7 @@ function sourceOf(item: Item, today: string, timeZone: string): Source {
   const link = web(item.link);
   const own = web(item.url);
   return {
+    ref: item.ref,
     item: { kind: item.kind, id: item.id },
     kind: item.kind === "email" ? `Email from ${item.where}` : `Google Task, ${item.where}`,
     when: item.due ? `For ${sayDay(item.due, today)}` : item.kind === "email" ? capital(day) : `Last touched ${day}`,

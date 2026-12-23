@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import type { Everything as Data } from "@/app/api/everything/route";
 import { dayIn, type Item } from "@/lib/items";
 import { BACKGROUNDS, LOOK_COOKIE, lookFromWords, lookToCookie, slug, TYPEFACES, wantsLookMenu, type Look } from "@/lib/looks";
-import type { Source } from "@/lib/assistant/types";
 import { ringOnce } from "@/lib/sound";
 import { minutesFromWords } from "@/lib/timer";
+import { useShownHeight } from "./useShownHeight";
 import { Everything } from "./Everything";
 import { Learned } from "./Learned";
 import { fromItem, fromSource, Reader, type Reading } from "./Reader";
@@ -22,12 +22,13 @@ const STARTS = ["25 minutes, personal", "An hour of work", "Show me what I've fo
 type Screen = "Talk" | "Everything" | "Learned";
 
 export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: string }) {
+  const app = useShownHeight();
   const talk = useTalk();
   const [look, setLook] = useState(firstLook);
   const [screen, setScreen] = useState<Screen>("Talk");
-  const [reading, setReading] = useState<Reading[] | null>(null);
+  const [reading, setReading] = useState<{ items: Reading[]; all?: Reading[] } | null>(null);
   const [menu, setMenu] = useState<"look" | "sound" | null>(null);
-  const [staying, setStaying] = useState<Source | null>(null);
+  const [staying, setStaying] = useState<Reading | null>(null);
   const sound = useSound();
   const time = useTimer(ringOnce);
   const [typing, setTyping] = useState(false);
@@ -119,10 +120,24 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   );
 
   return (
-    <div className={`app bg-${slug(look.background)} f-${slug(look.typeface)} ${screen !== "Talk" || reading || staying ? "over" : talk.entries.length ? "busy" : ""}`} onMouseMove={() => typing && setTyping(false)}>
+    <div ref={app} className={`app bg-${slug(look.background)} f-${slug(look.typeface)} ${screen !== "Talk" || reading || staying ? "over" : talk.entries.length ? "busy" : ""}`} onMouseMove={() => typing && setTyping(false)}>
       <Scene background={look.background} />
 
-      {reading && <Reader items={reading} busy={talk.busy} onTalk={open} onClose={() => setReading(null)} />}
+      {reading && (
+        <Reader
+          key={reading.items.length}
+          items={reading.items}
+          all={reading.all}
+          busy={talk.busy}
+          onTalk={open}
+          onFocus={(item) => {
+            setReading(null);
+            setStaying(item);
+          }}
+          onAll={() => setReading({ items: reading.all!, all: reading.all })}
+          onClose={() => setReading(null)}
+        />
+      )}
 
       {staying && (
         <OneThing
@@ -132,12 +147,13 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
           onClose={() => setStaying(null)}
           onDone={() => {
             setStaying(null);
-            void talk.ask({ text: `I did “${staying.title}”`, about: staying.item });
+            setScreen("Talk");
+            void talk.ask({ text: `I did “${staying.title}”`, about: { kind: staying.kind, id: staying.id } });
           }}
         />
       )}
 
-      {!reading && !staying && screen === "Talk" && talk.entries.length > 0 && <Talk talk={talk} date={date} onType={() => setTyping(true)} onSay={say} onPick={pick} onRead={(sources) => setReading(sources.map(fromSource))} onStay={setStaying} time={time} />}
+      {!reading && !staying && screen === "Talk" && talk.entries.length > 0 && <Talk talk={talk} date={date} onType={() => setTyping(true)} onSay={say} onPick={pick} onOpen={(source, all) => setReading({ items: [fromSource(source)], all: all.map(fromSource) })} time={time} />}
 
       {screen === "Talk" && talk.entries.length === 0 && (
         <main>
@@ -170,7 +186,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
           </div>
         </main>
       )}
-      {!reading && screen === "Everything" && data && !problem && <Everything data={data} onOpen={open} onRead={(items) => setReading(items.map(fromItem))} />}
+      {!reading && !staying && screen === "Everything" && data && !problem && <Everything data={data} onOpen={open} onRead={(items) => setReading({ items: items.map(fromItem) })} />}
       {screen === "Learned" && data && !problem && <Learned data={data} onMemory={(memory) => setData({ ...data, memory })} />}
 
       {menu === "look" && (

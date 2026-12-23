@@ -42,19 +42,18 @@ body { margin: 0; }
 .candle { position: absolute; right: 7%; bottom: 60px; }
 
 .app main { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
-.page { max-width: 1120px; margin: 0 auto; padding: 48px 40px 40px; }
+.page { max-width: 900px; margin: 0 auto; padding: 48px 40px 40px; }
 .arrive { padding-top: 20vh; }
-.arrive > * { max-width: 640px; }
 .arrive h1 { margin-bottom: 26px; }
 .arrive p { margin-bottom: 22px; }
 .starts { margin-top: 18px; }
 
 /* Talk */
-.talk { padding: 64px 40px 22vh; display: flex; flex-direction: column; gap: 26px; }
-.dateline { display: flex; align-items: center; gap: 20px; max-width: 640px; color: var(--soft); }
+.talk { padding: 64px 40px 40px; display: flex; flex-direction: column; gap: 26px; }
+.dateline { display: flex; align-items: center; gap: 20px; color: var(--soft); }
 .dateline h1 { margin-right: auto; }
 .dateline button { white-space: nowrap; }
-.columns { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 320px); gap: 72px; align-items: start; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px); gap: 56px; align-items: start; }
 .turn { transition: opacity 0.8s; }
 .turn.past { opacity: 0.72; }
 .app .words > * + * { margin-top: 18px; }
@@ -65,16 +64,24 @@ body { margin: 0; }
 .app .choices button { max-width: 100%; padding: 8px 16px; border: 1px solid color-mix(in srgb, var(--me) 55%, transparent); border-radius: 10px; background: var(--panel); }
 .app .choices button:hover:enabled { border-color: var(--me); text-decoration-line: none; }
 .choices small { display: block; max-width: 34ch; font-size: 0.8em; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; }
+/* The name of an email or task, part of the sentence it stands in. */
+.app .name { display: inline; min-height: 0; padding: 6px 0; text-decoration: underline 1px color-mix(in srgb, var(--me) 70%, transparent); }
+.app .name:hover { text-decoration-color: var(--me); }
 .draft textarea { margin-top: 8px; }
 .margin { font-size: 0.89em; line-height: 1.6; }
 .source { border-top: 1px solid var(--line); padding-top: 12px; }
 .source + .source { margin-top: 20px; }
 .source h2 { margin: 10px 0 8px; }
-.source a { display: inline-block; margin-right: 18px; padding: 6px 0; }
-.many li { margin-top: 6px; }
-.many { margin: 0; padding: 0; list-style: none; }
-.write { display: flex; align-items: flex-end; gap: 10px; max-width: 640px; }
-.write textarea { flex: 1; min-width: 0; max-height: 40vh; padding: 9px 0; }
+.app .dock { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 32px; }
+.dock::before { content: ""; flex: 1 0 100%; border-top: 1px solid var(--line); }
+.dock .write { flex: 1 1 320px; background: var(--bg); }
+.dock .time { min-height: 44px; }
+/* With the on-screen keyboard up, what is left goes to the words. */
+[data-short] footer.bar { display: none; }
+[data-short] .arrive { padding-top: 16px; }
+[data-short] .talk { padding-top: 16px; }
+.write { display: flex; align-items: flex-end; gap: 10px; }
+.write textarea { flex: 1; min-width: 0; max-height: 30vh; padding: 9px 0; }
 .write button { width: 44px; color: var(--me); display: grid; place-items: center; }
 .waiting { animation: breathe 3.2s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
@@ -98,7 +105,6 @@ body { margin: 0; }
 .row span { overflow-wrap: anywhere; }
 
 /* Reading on one page */
-.reader > * { max-width: 680px; }
 .reader article { border-top: 1px solid var(--line); margin-top: 34px; padding-top: 22px; }
 .reader h2 { margin: 6px 0 16px; }
 .reader .body { white-space: pre-wrap; }
@@ -114,7 +120,7 @@ body { margin: 0; }
 .tools span { margin-right: auto; }
 
 /* Look and footer */
-.bar { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 40px; }
+.bar { position: relative; width: 100%; max-width: 900px; margin: 0 auto; padding: 0 40px; }
 .looks { background: var(--panel); border: 1px solid var(--line); padding: 18px 22px 10px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px 48px; }
 .looks h2 { margin-bottom: 8px; font-size: 0.84em; font-weight: 400; color: var(--soft); }
 .swatches { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; gap: 12px 8px; }
@@ -144,12 +150,6 @@ footer nav { display: flex; gap: 0 22px; margin-right: auto; }
   .busy .scene { opacity: 0.5; }
   .dateline { font-size: 0.89em; gap: 12px; }
   .columns { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  /* The email comes before the question about it. */
-  .turn.columns { display: flex; flex-direction: column; align-items: stretch; }
-  .turn .words { display: contents; }
-  .app .turn .words > * { order: 2; margin: 0; }
-  .app .turn .words > .first { order: 0; }
-  .turn .margin { order: 1; }
   .looks { grid-template-columns: minmax(0, 1fr); padding: 14px 14px 6px; }
   .swatches span { font-size: 12px; letter-spacing: -0.02em; }
   .app .row { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 8px 0; }

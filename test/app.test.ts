@@ -5,6 +5,7 @@ import { explain, forgetThinking } from "../src/lib/assistant/talk";
 import { groupItems, isReading, sayDay, taskItems, type Item } from "../src/lib/items";
 import { lookFromCookie, lookFromWords, wantsLookMenu } from "../src/lib/looks";
 import { minutesFromWords, sayLeft } from "../src/lib/timer";
+import { splitNames, withoutNames } from "../src/lib/names";
 import { driveStore } from "../src/lib/memory/drive";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -120,4 +121,11 @@ test("each failure says what the person can do", () => {
   expect(failure(529, "overloaded_error").text).toContain("very busy");
   expect(failure(500, "api_error").text).toContain("(api_error, req_1)");
   for (const [status, type] of [[400, "invalid_request_error"], [500, "api_error"], [429, "rate_limit_error"]] as const) expect(failure(status, type).text).not.toContain("private");
+});
+
+test("names of emails and tasks are found in a sentence", () => {
+  expect(splitNames("Priya holds [your order](e3), see [here](https://x.org).")).toEqual([{ text: "Priya holds " }, { text: "your order", ref: "e3" }, { text: ", see " }, { text: "here" }, { text: "." }]);
+  expect(withoutNames("Priya holds [your order](e3).")).toBe("Priya holds your order.");
+  // While it is still being written, half a name never shows its brackets.
+  for (const half of ["Holds [your or", "Holds [your or]", "Holds [your or](", "Holds [your or](e"]) expect(withoutNames(half)).toBe("Holds your or");
 });

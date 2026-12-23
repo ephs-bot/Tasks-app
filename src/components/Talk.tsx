@@ -1,15 +1,28 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Source } from "@/lib/assistant/types";
+import type { Source, Turn } from "@/lib/assistant/types";
+import { shorten } from "@/lib/items";
+import { splitNames } from "@/lib/names";
 import { lastTurn, type Entry, type useTalk } from "./useTalk";
 import { TimeLeft, type useTimer } from "./TimeLeft";
 import { WriteLine } from "./WriteLine";
 
-type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => void; onSay: (text: string) => void; onPick: (number: number) => void; onRead: (sources: Source[]) => void; onStay: (source: Source) => void; time: ReturnType<typeof useTimer> };
+type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => void; onSay: (text: string) => void; onPick: (number: number) => void; onOpen: (source: Source, all: Source[]) => void; time: ReturnType<typeof useTimer> };
 
-export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }: Props) {
+export function Talk({ talk, date, onType, onSay, onPick, onOpen, time }: Props) {
   const { entries, draft, setDraft, busy } = talk;
+  const named = (text: string, turn: Turn) =>
+    splitNames(text).map((part, k) => {
+      const source = turn.sources.find((s) => s.ref === part.ref);
+      return source ? (
+        <button key={k} className="name" onClick={() => onOpen(source, turn.sources)}>
+          {part.text}
+        </button>
+      ) : (
+        part.text
+      );
+    });
   const startOver = () => {
     talk.startOver();
     time.clear();
@@ -30,6 +43,7 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
   }, [entries.length, settled]);
 
   return (
+    <>
     <main ref={scroller}>
       <div className="page talk">
         <div className="dateline">
@@ -42,7 +56,7 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
           const past = index < entries.length - 2 ? " past" : "";
           if (entry.who === "me") {
             return (
-              <div key={index} className={`turn columns${past}`}>
+              <div key={index} className={`turn${past}`}>
                 <div className="words">
                   <p className="mine first">{entry.text}</p>
                 </div>
@@ -53,7 +67,7 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
           const live = turn && turn === current;
           const say = turn?.say ?? entry.say;
           return (
-            <div key={index} className={`turn columns${past}`}>
+            <div key={index} className={`turn${past}`}>
               <div className="words" aria-live={index === entries.length - 1 ? "polite" : undefined} aria-busy={busy && index === entries.length - 1}>
                 {entry.results.map((result, k) => (
                   <div key={k} className="result soft first">
@@ -63,7 +77,7 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
                     {result.undo && !result.undone && <button onClick={() => talk.undo(index, k)}>Undo</button>}
                   </div>
                 ))}
-                {say && <p className="first">{say}</p>}
+                {turn ? <p className="first">{named(turn.say, turn)}</p> : say && <p className="first">{say}</p>}
                 {entry.status && !say && <p className="soft waiting">{entry.status}…</p>}
                 {turn?.draft &&
                   (live ? (
@@ -76,7 +90,8 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
                   ) : (
                     <p className="small soft">A draft reply to {turn.draft.to} was here.</p>
                   ))}
-                {turn?.ask && <p>{turn.ask}</p>}
+                {turn?.ask && <p>{named(turn.ask, turn)}</p>}
+                {turn && <Unnamed turn={turn} onOpen={onOpen} />}
                 {live && turn.options.length > 0 && (
                   <div className="choices">
                     {turn.options.map((option, k) => (
@@ -113,65 +128,32 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
                   </div>
                 )}
               </div>
-              {turn && <Margin sources={turn.sources.filter((source) => !shownLater(entries, index, source))} onRead={onRead} onStay={onStay} />}
             </div>
           );
         })}
-        <WriteLine id="talk" label="Keep writing" placeholder={live(current) ? "Or say it in your own words" : "Write back"} go="Say it" busy={busy} onType={onType} onSay={onSay} />
-        <TimeLeft time={time} />
       </div>
     </main>
+    {/* Outside the part that scrolls, so that there is always a place to answer. */}
+    <div className="bar dock">
+        <WriteLine id="talk" label="Keep writing" placeholder={live(current) ? "Or say it in your own words" : "Write back"} go="Say it" busy={busy} onType={onType} onSay={onSay} />
+        <TimeLeft time={time} />
+    </div>
+    </>
   );
 }
 
 const live = (turn: ReturnType<typeof lastTurn>) => !!turn?.options.length;
 
-/** An item stays beside the newest words about it only. */
-const shownLater = (entries: Entry[], index: number, source: Source) =>
-  entries.slice(index + 1).some((e) => e.who === "app" && e.turn?.sources.some((s) => s.item.kind === source.item.kind && s.item.id === source.item.id));
-
-function Margin({ sources, onRead, onStay }: { sources: Source[]; onRead: (sources: Source[]) => void; onStay: (source: Source) => void }) {
-  if (!sources.length) return null;
-  const read = sources.length > 1 && (
-    <button className="mine" onClick={() => onRead(sources)}>
-      Read these on one page
-    </button>
-  );
-  if (sources.length > 3) {
-    return (
-      <aside className="margin">
-        <div className="source">
-          <p className="soft">{sources.length} items</p>
-          <ul className="many">
-            {sources.map((source, k) => (
-              <li key={k}>
-                {source.title} <span className="soft">{source.kind.replace(/^Email from |^Google Task, /, "")}</span>
-                {source.quote && <q>{source.quote}</q>}
-              </li>
-            ))}
-          </ul>
-        </div>
-        {read}
-      </aside>
-    );
-  }
+/** What a reply is about but doesn't name, such as four newsletters, kept to one quiet line. */
+function Unnamed({ turn, onOpen }: { turn: Turn; onOpen: Props["onOpen"] }) {
+  const named = new Set(splitNames(`${turn.say}\n${turn.ask ?? ""}`).flatMap((part) => part.ref ?? []));
+  const rest = turn.sources.filter((source) => !named.has(source.ref));
+  if (!rest.length) return null;
   return (
-    <aside className="margin">
-      {sources.map((source, k) => (
-        <div key={k} className="source">
-          <p className="soft">{source.kind}</p>
-          <p className="soft">{source.when}</p>
-          <h2>{source.title}</h2>
-          {source.quote ? <q>{source.quote}</q> : source.body && <p>{source.body}</p>}
-          {source.links.map((link) => (
-            <a key={link.url} href={link.url} target="_blank" rel="noreferrer">
-              {link.name}
-            </a>
-          ))}
-          <button onClick={() => onStay(source)}>Focus on this</button>
-        </div>
-      ))}
-      {read}
-    </aside>
+    <p className="small soft">
+      <button className="name" onClick={() => onOpen(rest[0], turn.sources)}>
+        {rest.length === 1 ? shorten(rest[0].title, 60) : `See the ${rest.length} I mean`}
+      </button>
+    </p>
   );
 }

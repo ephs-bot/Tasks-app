@@ -1,14 +1,14 @@
 "use client";
 
-import type { Source } from "@/lib/assistant/types";
+import type { Reading } from "./Reader";
 import { TimeLeft, type useTimer } from "./TimeLeft";
 
 /** Only the thing being done, for the while it takes to do it. */
-export function OneThing({ source, time, busy, onDone, onClose }: { source: Source; time: ReturnType<typeof useTimer>; busy: boolean; onDone: () => void; onClose: () => void }) {
+export function OneThing({ source, time, busy, onDone, onClose }: { source: Reading; time: ReturnType<typeof useTimer>; busy: boolean; onDone: () => void; onClose: () => void }) {
   return (
     <main>
       <div className="page one">
-        <p className="small soft">{source.kind}</p>
+        <p className="small soft">{source.from}</p>
         <h1>{source.title}</h1>
         <div className="tools">
           {source.links.map((link) => (
