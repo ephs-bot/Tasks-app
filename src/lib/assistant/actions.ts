@@ -12,7 +12,7 @@ export const actionSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("archive"), ref }).describe("Archive an email conversation"),
   z.object({ do: z.literal("trash"), ref }).describe("Move an email conversation to Trash"),
   z.object({ do: z.literal("label"), ref, label: z.string() }).describe("File an email under one of the person's existing labels"),
-  z.object({ do: z.literal("save_draft"), ref }).describe("Save the draft on the page as a Gmail draft reply to this email. It isn't sent."),
+  z.object({ do: z.literal("save_draft"), ref }).describe("Save the draft the person asked for as a Gmail draft reply to this email. It isn't sent."),
   z.object({ do: z.literal("complete"), ref }).describe("Complete a task"),
   z.object({ do: z.literal("delete"), ref }).describe("Delete a task"),
   z.object({ do: z.literal("set_due"), ref, due: day.nullable() }).describe("Change a task's date, or clear it with null"),
@@ -23,13 +23,16 @@ export const actionSchema = z.discriminatedUnion("do", [
     .describe("Add a task, to the first list unless one is named"),
   z
     .object({ do: z.literal("later"), ref, until: day, why: z.string() })
-    .describe("Bring an email or task back on a day, for example if nobody has replied. Nothing changes in Google."),
+    .describe("Bring an email or task back on a day the person wants to see it again. Nothing changes in Google."),
   z.object({ do: z.literal("keep_idea"), text: z.string().min(1), from: z.string() }).describe("Keep a thought from something the person read"),
 ]);
 export type Action = z.infer<typeof actionSchema>;
 
 export type Places = { lists: { id: string; title: string }[]; labels: { id: string; name: string }[] };
 export type Done = { text: string; undo?: Undo };
+
+/** How many emails and tasks are taken together. More than this stops being one thought. */
+export const GROUP = 5;
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -45,6 +48,7 @@ export function problemWith(action: Action, items: Item[], places: Places, hasDr
   if (action.do === "later") return null;
   const wants = ["archive", "trash", "label", "save_draft"].includes(action.do) ? "email" : "task";
   if (item.kind !== wants) return `${action.do} needs an ${wants}, and ${action.ref} isn't one`;
+  if (action.do === "archive" && item.archived) return `${action.ref} is already archived`;
   if (action.do === "label" && !places.labels.some((l) => sameName(l.name, action.label))) return `There is no label named ${action.label}`;
   if (action.do === "move" && !places.lists.some((l) => sameName(l.title, action.list))) return `There is no list named ${action.list}`;
   if (action.do === "save_draft" && !hasDraft) return "save_draft needs a draft in the same reply";

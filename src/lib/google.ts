@@ -8,6 +8,7 @@ export type InboxItem = {
   snippet: string;
   unread: boolean;
   url: string;
+  inInbox: boolean;
 };
 
 export type Inbox = {
@@ -108,22 +109,9 @@ export async function readAccount(accessToken: string): Promise<string> {
   return (await get<{ emailAddress: string }>(accessToken, GMAIL, "profile")).emailAddress;
 }
 
-/** One page of inbox conversations, newest first. */
-export async function readInbox(
-  accessToken: string,
-  { pageSize = 25, pageToken }: { pageSize?: number; pageToken?: string } = {},
-): Promise<Inbox> {
-  const [profile, label, page] = await Promise.all([
-    get<{ emailAddress: string }>(accessToken, GMAIL, "profile"),
-    get<{ threadsTotal?: number; threadsUnread?: number }>(accessToken, GMAIL, "labels/INBOX"),
-    get<{ threads?: { id: string }[]; nextPageToken?: string }>(accessToken, GMAIL, "threads", {
-      labelIds: "INBOX",
-      maxResults: String(pageSize),
-      pageToken,
-    }),
-  ]);
-
-  const items = await mapLimited(page.threads ?? [], async ({ id }) => {
+/** The newest message of each conversation, without the bodies. */
+async function summarize(accessToken: string, account: string, threads: { id: string }[]): Promise<InboxItem[]> {
+  const items = await mapLimited(threads, async ({ id }) => {
     const thread = await get<{ messages?: GmailMessage[] }>(accessToken, GMAIL, `threads/${id}`, {
       format: "metadata",
       metadataHeaders: ["Subject", "From"],
@@ -139,15 +127,39 @@ export async function readInbox(
       receivedAt: new Date(Number(latest.internalDate)).toISOString(),
       snippet: decode(latest.snippet ?? ""),
       unread: messages.some((m) => m.labelIds?.includes("UNREAD")),
-      url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(profile.emailAddress)}#all/${id}`,
+      url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#all/${id}`,
+      inInbox: messages.some((m) => m.labelIds?.includes("INBOX")),
     };
   });
+  return items.filter((item) => item !== null);
+}
+
+/** Finds conversations anywhere in the mailbox, with the words Gmail's own search box takes. */
+export async function searchMail(accessToken: string, account: string, query: string, limit = 10): Promise<InboxItem[]> {
+  const { threads = [] } = await get<{ threads?: { id: string }[] }>(accessToken, GMAIL, "threads", { q: query, maxResults: String(limit) });
+  return summarize(accessToken, account, threads);
+}
+
+/** One page of inbox conversations, newest first. */
+export async function readInbox(
+  accessToken: string,
+  { pageSize = 25, pageToken }: { pageSize?: number; pageToken?: string } = {},
+): Promise<Inbox> {
+  const [profile, label, page] = await Promise.all([
+    get<{ emailAddress: string }>(accessToken, GMAIL, "profile"),
+    get<{ threadsTotal?: number; threadsUnread?: number }>(accessToken, GMAIL, "labels/INBOX"),
+    get<{ threads?: { id: string }[]; nextPageToken?: string }>(accessToken, GMAIL, "threads", {
+      labelIds: "INBOX",
+      maxResults: String(pageSize),
+      pageToken,
+    }),
+  ]);
 
   return {
     account: profile.emailAddress,
     total: label.threadsTotal ?? 0,
     unread: label.threadsUnread ?? 0,
-    items: items.filter((item) => item !== null),
+    items: await summarize(accessToken, profile.emailAddress, page.threads ?? []),
     nextPageToken: page.nextPageToken,
   };
 }

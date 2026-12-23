@@ -5,11 +5,14 @@ A calm, conversation-first app for reaching inbox zero and acting on tasks.
 You say what a session is for. Getrdone reads Gmail and Google Tasks, brings up what has slipped, and talks each thing through until it is removed, filed or acted on.
 
 - **Talk:** the conversation. Every option says underneath what it will really do, nothing happens until you pick one, and most changes can be undone.
+- **Groups:** things that belong to one pursuit come up together, five at most. You can read them, or your whole inbox, on one scrolling page.
+- **Answers:** ask about anything in your mail. The exact words an answer rests on appear beside it.
 - **Everything:** every open task and your newest emails, sorted into a few plain groups.
 - **Learned:** what it has noticed about how you work. Correct or forget any of it.
+- **Sound:** rain, wind, a coffee shop, a meditation bell or slow chords, and four keyboard sounds for typing. [Credits](public/sounds/CREDITS.md).
 - **Look:** five backgrounds and four typefaces. You can also type "candle please, with the book font".
 
-It saves reply drafts in Gmail and has no code that sends email.
+It writes a reply only when you ask, saves it as a Gmail draft, and has no code that sends email.
 
 ## Set up Google (once)
 

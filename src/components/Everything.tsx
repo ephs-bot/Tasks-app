@@ -6,7 +6,7 @@ import { dayIn, groupItems, sayDay, sayPast, workPlace, type Filter, type Item }
 
 const FILTERS: Filter[] = ["All", "Inbox", "Tasks", "Reading"];
 
-export function Everything({ data, onOpen }: { data: Data; onOpen: (item: Item) => void }) {
+export function Everything({ data, onOpen, onRead }: { data: Data; onOpen: (item: Item) => void; onRead: (items: Item[]) => void }) {
   const [filter, setFilter] = useState<Filter>("All");
   const [find, setFind] = useState("");
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
@@ -39,6 +39,11 @@ export function Everything({ data, onOpen }: { data: Data; onOpen: (item: Item) 
         {groups.map((group) => (
           <section key={group.name} className="group">
             <h2>{group.name}</h2>
+            {["Inbox", "To read"].includes(group.name) && group.items.length > 1 && (
+              <button className="small mine" onClick={() => onRead(group.items)}>
+                Read these on one page
+              </button>
+            )}
             {group.items.map((item) => (
               <button key={item.ref} className="row" onClick={() => onOpen(item)}>
                 <span>{item.title}</span>

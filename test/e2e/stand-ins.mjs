@@ -16,12 +16,14 @@ function person(name) {
       threads: [
         mail("m-paint", "Priya Raman <priya@example.com>", "Hallway paint: Harbor Grey or Fog?", "The painter can start on January 5 if I order by the 28th. Harbor Grey or Fog for the hallway?", 9, true),
         mail("m-school", "Elm School <office@example.com>", "School form for January", "Please return the form by January 8.", 2),
+        { ...mail("m-plumber", "Sam Lee <sam@example.com>", "Boiler visit", "Hello,\n\nThe boiler is fine. The next service is due in March 2027.\n\nSam", 200), labels: [] },
         ...[1, 2, 3, 4].map((n) => mail(`m-news${n}`, `Weekly Digest ${n} <news${n}@example.com>`, `Newsletter ${n}`, "This week's stories.", n)),
       ],
       labels: [{ id: "INBOX", name: "INBOX", type: "system" }, { id: "L1", name: "House", type: "user" }],
       lists: {
         personal: { title: "Personal", tasks: [
           task("k-passport", "Renew passport", 82, { notes: "Photos done. Form half filled in, blue folder." }),
+          task("k-shelf", "Move the hallway shelf before painting", 30),
           task("k-read", "The case for a shorter list https://example.org/shorter-list", 126),
         ] },
         todo: { title: "To do", tasks: [
@@ -50,7 +52,11 @@ function gmail(me, path, method, params, body) {
   if (path === "labels") return json({ labels: me.labels });
   const inbox = me.threads.filter((t) => t.labels.includes("INBOX"));
   if (path === "labels/INBOX") return json({ threadsTotal: inbox.length, threadsUnread: 1 });
-  if (path === "threads") return json({ threads: inbox.map(({ id }) => ({ id })) });
+  if (path === "threads") {
+    const words = params.get("q")?.toLowerCase().split(/\s+/);
+    const found = words ? me.threads.filter((t) => words.every((w) => `${t.subject} ${t.from} ${t.text}`.toLowerCase().includes(w))) : inbox;
+    return json({ threads: found.map(({ id }) => ({ id })) });
+  }
   if (path === "drafts") {
     me.drafts.push(Buffer.from(body.message.raw, "base64url").toString());
     return json({ id: "d1" });
@@ -97,6 +103,7 @@ function drive(me, url, method, raw) {
   return json({ id: "f1" });
 }
 
+const textOfResults = (results) => results.map((r) => (typeof r.content === "string" ? r.content : JSON.stringify(r.content))).join("\n");
 const textOf = (message) => (typeof message.content === "string" ? message.content : message.content.map((b) => b.text ?? "").join("\n"));
 
 /** A scripted Claude. It follows the same rules as the real one about what a request must look like. */
@@ -125,11 +132,14 @@ function claude(request) {
     return reply({ say: "All four are out of the way.", options: [{ label: "Stop here" }] });
   }
   if (has("fog") && !has("let's talk")) {
+    return reply({ say: "Good choice for a dark hallway. Priya only needs the one word.", sources: [paint], options: [{ label: "Draft it for me" }, { label: "I'll write it myself" }] });
+  }
+  if (has("draft it")) {
     return reply({
-      say: "Good choice for a dark hallway. Here is a reply in your words.", sources: [paint], draft: { ref: paint, text: "Hi Priya,\n\nLet's go with Fog.\n\nThank you!" },
+      say: "Here is a reply in your words.", sources: [paint], draft: { ref: paint, text: "Hi Priya,\n\nLet's go with Fog.\n\nThank you!" },
       options: [
         { label: "Save it and archive", actions: [{ do: "save_draft", ref: paint }, { do: "archive", ref: paint }] },
-        { label: "Save it, and remind me", actions: [{ do: "save_draft", ref: paint }, { do: "later", ref: paint, until: tomorrow, why: "If Priya hasn't answered" }] },
+        { label: "Save it, keep the email", actions: [{ do: "save_draft", ref: paint }] },
       ],
       place: "You stopped after answering Priya about the hallway.",
     });
@@ -148,6 +158,20 @@ function claude(request) {
   if (has("evenings are for")) {
     if (!midTurn) return { calls: [["remember", { text: "Evenings are for personal things.", because: "You told me today" }]] };
     return reply({ say: "I'll keep work out of your evenings.", options: [{ label: "Go on" }] });
+  }
+  if (has("boiler")) {
+    if (!midTurn) return { calls: [["search_mail", { query: "boiler" }]] };
+    const boiler = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).map((b) => String(b.content ?? "").match(/(e\d+) \| Boiler visit/)?.[1]).find(Boolean);
+    if (textOfResults(results).includes("Boiler visit |")) return { calls: [["open_item", { ref: boiler }]] };
+    // The first answer misquotes the email, which the app must refuse.
+    const quote = results[0].is_error ? "The next service is due in March 2027." : "The next service is due in May.";
+    return reply({ say: "In March 2027.", sources: [boiler], quotes: [{ ref: boiler, text: quote }], options: [{ label: "Add a task", actions: [{ do: "add_task", title: "Book the boiler service", due: "2027-03-01" }] }] });
+  }
+  if (has("hallway together")) {
+    const all6 = [paint, refOf("School form"), ...[1, 2, 3, 4].map((n) => refOf(`Newsletter ${n}`))];
+    // The first try takes too many at once, which the app must refuse.
+    if (!midTurn) return reply({ say: "All six.", options: [{ label: "Archive all six", actions: all6.map((ref) => ({ do: "archive", ref })) }] });
+    return reply({ say: results[0].is_error ? "Two things belong to the hallway." : "The app let too many through.", sources: [paint, refOf("hallway shelf")], ask: "Shall we settle the colour first?", options: [{ label: "Start with the colour" }, { label: "Not today" }] });
   }
   if (has("newsletters")) {
     const news = [1, 2, 3, 4].map((n) => refOf(`Newsletter ${n}`));

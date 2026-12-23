@@ -15,6 +15,8 @@ export type Item = {
   date: string;
   due?: string;
   unread?: boolean;
+  /** An email found outside the inbox. */
+  archived?: boolean;
   listId?: string;
   assigned?: boolean;
   /** The task this one is a step of. */
@@ -62,6 +64,7 @@ export function emailItems(items: InboxItem[], startAt = 1): Item[] {
     text: shorten(email.snippet, 280),
     date: email.receivedAt,
     unread: email.unread,
+    archived: !email.inInbox,
     url: email.url,
   }));
 }

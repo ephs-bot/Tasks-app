@@ -42,6 +42,41 @@ async function nothingSpills(page: Page) {
   })).toEqual([false, []]);
 }
 
+/** Puts a meter in front of the speakers, and notes which key recordings were started. */
+async function listen(page: Page) {
+  await page.addInitScript(() => {
+    const heard = ((window as never as { heard: object }).heard = { presses: [] as number[], meters: [] as AnalyserNode[] });
+    const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode;
+    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+      if (to === this.context.destination) {
+        const meter = this.context.createAnalyser();
+        connect.call(this, meter);
+        heard.meters.push(meter);
+      }
+      return connect.call(this, to);
+    } as never;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      if (duration) heard.presses.push(Math.round((offset ?? 0) / 0.15));
+      start.call(this, when, offset, ...(duration ? [duration] : []));
+    };
+  });
+  await page.reload();
+}
+type Heard = { heard: { presses: number[]; meters: AnalyserNode[] } };
+const presses = (page: Page) => page.evaluate(() => (window as never as Heard).heard.presses);
+const clear = (page: Page) => page.evaluate(() => void ((window as never as Heard).heard.presses.length = 0));
+const loudness = (page: Page) =>
+  page.evaluate(() =>
+    Math.max(
+      ...(window as never as Heard).heard.meters.slice(-1).map((meter) => {
+        const wave = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(wave);
+        return Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+      }),
+    ),
+  );
+
 test("a session: goal, draft, archive, task steps and undo", async ({ page, google }) => {
   await heard(page, /Good (morning|afternoon|evening)/);
   await page.getByRole("button", { name: "25 minutes, personal" }).click();
@@ -52,6 +87,9 @@ test("a session: goal, draft, archive, task steps and undo", async ({ page, goog
   expect(labels(google(), "m-paint")).toContain("INBOX");
 
   await say(page, "1");
+  await heard(page, "Priya only needs the one word.");
+  await expect(page.getByRole("textbox", { name: /Reply to/ })).toHaveCount(0);
+  await pick(page, "Draft it for me");
   await heard(page, "Here is a reply in your words.");
   const draft = page.getByRole("textbox", { name: /Reply to Priya/ });
   await draft.fill("Hi Priya, Fog please. Thanks, E");
@@ -93,10 +131,47 @@ test("a group is archived after agreeing in words", async ({ page, google }) => 
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(4);
 });
 
+test("a group stays small and can be read on one page", async ({ page, google }) => {
+  await say(page, "The hallway together");
+  await heard(page, "Two things belong to the hallway.");
+  await expect(page.getByText("All six.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Read these on one page" }).click();
+  await heard(page, "2 to read");
+  await expect(page.locator("article")).toHaveCount(2);
+  await heard(page, "Harbor Grey or Fog for the hallway?");
+  await heard(page, "Move the hallway shelf before painting");
+  await nothingSpills(page);
+  await page.getByRole("button", { name: "Back" }).click();
+  await heard(page, "Two things belong to the hallway.");
+  expect(google().threads.every((t) => t.id === "m-plumber" || t.labels.includes("INBOX"))).toBe(true);
+});
+
+test("the whole inbox reads as one scroll", async ({ page, google }) => {
+  void google;
+  await page.getByRole("button", { name: "Everything" }).click();
+  await page.getByRole("button", { name: "Read these on one page" }).click();
+  await expect(page.locator("article").first()).toContainText("The painter can start on January 5");
+  await page.locator("article").last().scrollIntoViewIfNeeded();
+  await heard(page, "That's all of them.");
+  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.getByText("Opening…")).toHaveCount(0);
+  await page.locator("article").first().getByRole("button", { name: "Talk about this" }).click();
+  await heard(page, "Something that slipped.");
+});
+
+test("an answer shows the words it rests on", async ({ page, google }) => {
+  void google;
+  await say(page, "When is the boiler due?");
+  await heard(page, "In March 2027.");
+  await expect(page.locator("q")).toHaveText("The next service is due in March 2027.");
+  await expect(page.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", /m-plumber/);
+  await nothingSpills(page);
+});
+
 test("agreeing to nothing changes nothing", async ({ page, google }) => {
   await say(page, "Yes, archive everything");
   await heard(page, "All four are out of the way.");
-  expect(google().threads.every((t) => t.labels.includes("INBOX"))).toBe(true);
+  expect(google().threads.every((t) => t.id === "m-plumber" || t.labels.includes("INBOX"))).toBe(true);
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
 });
 
@@ -165,7 +240,7 @@ test("something set aside is listed and can be dropped", async ({ page, google }
 test("Everything filters, finds and opens items", async ({ page, google }) => {
   void google;
   await page.getByRole("button", { name: "Everything" }).click();
-  await expect(page.locator(".row")).toHaveCount(10);
+  await expect(page.locator(".row")).toHaveCount(11);
   await expect(page.getByRole("heading", { name: "When you're at work" })).toBeVisible();
   await page.getByRole("button", { name: "Reading", exact: true }).click();
   await expect(page.locator(".row")).toHaveCount(1);
@@ -193,9 +268,6 @@ test("the look changes by menu and by words, and is remembered", async ({ page, 
   await expect(page.locator(".app")).toHaveClass(/bg-candle f-book/);
   await page.reload();
   await expect(page.locator(".app")).toHaveClass(/bg-candle f-book/);
-  await page.getByRole("button", { name: "Sound off" }).click();
-  for (const sound of ["Rain", "Wind", "Slow chords", "Quiet"]) await page.getByRole("button", { name: sound, exact: true }).first().click();
-  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
 });
 
 test("a failed reply can be tried again, and a reload keeps the conversation", async ({ page, google }) => {
@@ -242,7 +314,7 @@ test.describe("with someone else's Google account", () => {
 });
 
 test("another site can't make changes", async ({ request }) => {
-  for (const path of ["/api/talk", "/api/undo", "/api/memory"]) {
+  for (const path of ["/api/talk", "/api/undo", "/api/memory", "/api/read"]) {
     expect((await request.post(path, { data: {}, headers: { origin: "https://elsewhere.example" } })).status()).toBe(403);
     expect((await request.post(path, { data: { text: "hi", timeZone: "UTC", undo: "x", do: "forget", id: "x" }, headers: { origin: "http://localhost:3100" } })).status()).toBeGreaterThanOrEqual(400);
   }
@@ -257,4 +329,69 @@ test("when Google ends the sign-in, it asks to sign in again", async ({ page, go
   await say(page, "Any newsletters?");
   await heard(page, "Google needs you to sign in again.");
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+});
+
+test("background sounds play, repeat and stop", async ({ page, google }) => {
+  void google;
+  await listen(page);
+  await page.getByRole("button", { name: "Sound off" }).click();
+  const panel = page.getByRole("region", { name: "Sound" });
+  await nothingSpills(page);
+  for (const sound of ["Rain", "Wind", "Coffee shop", "Bell", "Slow chords"]) {
+    await panel.getByRole("button", { name: sound }).click();
+    await expect(page.locator("footer").getByRole("button", { name: sound })).toBeVisible();
+    await expect.poll(() => loudness(page), sound).toBeGreaterThan(0.002);
+  }
+  await panel.getByRole("button", { name: "Quiet" }).click();
+  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+  await expect.poll(() => loudness(page)).toBeLessThan(0.0001);
+
+  await page.route("**/sounds/rain.mp3", (route) => route.fulfill({ body: "not a sound" }));
+  await panel.getByRole("button", { name: "Rain" }).click();
+  await expect(page.getByRole("button", { name: "Sound off" })).toBeVisible();
+});
+
+test("typing sounds like the chosen keyboard, and the choice is kept", async ({ page, google }) => {
+  void google;
+  await listen(page);
+  const line = page.getByRole("textbox").last();
+  await line.pressSequentially("quiet");
+  expect(await presses(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Sound off" }).click();
+  for (const keys of ["Crisp", "Clicky", "Typewriter", "Soft"]) {
+    const loaded = page.waitForResponse(`**/sounds/keys-${keys.toLowerCase()}.wav`);
+    await page.getByRole("region", { name: "Sound" }).getByRole("button", { name: keys }).click();
+    expect((await loaded).ok()).toBe(true);
+  }
+  await expect(page.locator("footer").getByRole("button", { name: "Keys" })).toBeVisible();
+  await line.fill("");
+  await expect.poll(async () => {
+    await line.press("a");
+    return (await presses(page)).length;
+  }).toBeGreaterThan(0);
+
+  // Fast typing: one sound for every key, none lost.
+  await clear(page);
+  await line.pressSequentially("the hallway shelf", { delay: 25 });
+  await line.press("Backspace");
+  const fast = await presses(page);
+  expect(fast).toHaveLength(18);
+  expect(fast.filter((slot) => slot === 8)).toHaveLength(2);
+  expect(fast.at(-1)).toBe(10);
+
+  // On-screen keyboards put text in without saying which key it was.
+  await clear(page);
+  const keyboard = await page.context().newCDPSession(page);
+  for (const text of ["h", "i", " "]) await keyboard.send("Input.insertText", { text });
+  expect((await presses(page)).length).toBe(3);
+  expect((await presses(page)).at(-1)).toBe(8);
+
+  await page.reload();
+  await expect(page.locator("footer").getByRole("button", { name: "Keys" })).toBeVisible();
+  await page.getByRole("textbox").last().click();
+  await expect.poll(async () => {
+    await page.getByRole("textbox").last().press("a");
+    return (await presses(page)).length;
+  }).toBeGreaterThan(0);
 });
