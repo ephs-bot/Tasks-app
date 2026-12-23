@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { archiveThread, draftReply, moveThread, trashThread, undo } from "../src/lib/changes";
 import { configProblems, type Config } from "../src/lib/config";
 import { GoogleApiError, readInbox, readTasks } from "../src/lib/google";
 import { beginSignIn, finishSignIn, getAccessToken, ReconnectError, SCOPES } from "../src/lib/oauth";
@@ -11,7 +12,7 @@ const config: Config = {
   appUrl: "http://localhost:3000",
 };
 
-type Call = { url: URL; method: string; body: URLSearchParams };
+type Call = { url: URL; method: string; body: string };
 
 /** Replaces the network with a handler and records what was sent. */
 function fakeGoogle(handler: (call: Call) => unknown) {
@@ -20,7 +21,7 @@ function fakeGoogle(handler: (call: Call) => unknown) {
     const call = {
       url: new URL(input),
       method: init.method ?? "GET",
-      body: new URLSearchParams(init.body as URLSearchParams | undefined),
+      body: String(init.body ?? ""),
     };
     calls.push(call);
     const result = handler(call);
@@ -47,9 +48,10 @@ test("missing and malformed settings are named", () => {
   ]);
 });
 
-test("sign-in asks only for read-only access", () => {
-  expect(SCOPES.every((scope) => scope.endsWith(".readonly"))).toBe(true);
-  expect(new URL(beginSignIn(config).url).searchParams.get("scope")).toBe(SCOPES.join(" "));
+test("sign-in asks for exactly the agreed permissions", () => {
+  expect(new URL(beginSignIn(config).url).searchParams.get("scope")).toBe(
+    "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/tasks",
+  );
 });
 
 test("sign-in with a permission unticked is refused and revoked", async () => {
@@ -125,4 +127,67 @@ test("a switched-off API is reported by name and reason", async () => {
   const error = await readTasks("token").catch((e) => e);
   expect(error).toBeInstanceOf(GoogleApiError);
   expect(error).toMatchObject({ service: "Google Tasks", status: 403, reason: "SERVICE_DISABLED" });
+});
+
+const sent = (calls: Call[]) =>
+  calls
+    .filter((call) => call.method !== "GET")
+    .map((call) => [call.method, call.url.pathname.replace("/gmail/v1/users/me", ""), call.body && JSON.parse(call.body)]);
+
+test("archiving only removes the inbox label, and undo puts it back", async () => {
+  const calls = fakeGoogle(() => ({}));
+  await undo("token", await archiveThread("token", "t1"));
+  expect(sent(calls)).toEqual([
+    ["POST", "/threads/t1/modify", { addLabelIds: [], removeLabelIds: ["INBOX"] }],
+    ["POST", "/threads/t1/modify", { addLabelIds: ["INBOX"], removeLabelIds: [] }],
+  ]);
+});
+
+test("undoing a move keeps a label the email already had", async () => {
+  for (const [before, removed] of [[["INBOX"], ["L1"]], [["INBOX", "L1"], []]]) {
+    const calls = fakeGoogle(({ method }) => (method === "GET" ? { messages: [{ labelIds: before }] } : {}));
+    await undo("token", await moveThread("token", "t1", "L1"));
+    expect(sent(calls).at(-1)![2]).toEqual({ addLabelIds: ["INBOX"], removeLabelIds: removed });
+  }
+});
+
+test("deleting an email uses Trash, and undo returns it to the inbox", async () => {
+  const calls = fakeGoogle(() => ({}));
+  await undo("token", await trashThread("token", "t1"));
+  expect(sent(calls).map(([, path]) => path)).toEqual(["/threads/t1/trash", "/threads/t1/untrash", "/threads/t1/modify"]);
+});
+
+async function draftFrom(headers: Record<string, string>) {
+  const calls = fakeGoogle(({ url, method }) => {
+    if (method === "POST") return { id: "d1" };
+    if (url.pathname.endsWith("/profile")) return { emailAddress: "me@example.com" };
+    return { messages: [{ payload: { headers: Object.entries(headers).map(([name, value]) => ({ name, value })) } }] };
+  });
+  await draftReply("token", "t1", "Olá\nAna");
+  const [[method, path, { message }]] = sent(calls);
+  expect([method, path, message.threadId]).toEqual(["POST", "/drafts", "t1"]);
+  const [head, body] = Buffer.from(message.raw, "base64url").toString().split("\r\n\r\n");
+  return { head: head.replace(/\r\n /g, " "), body: Buffer.from(body, "base64").toString() };
+}
+
+test("a reply is saved as a draft in the same conversation, to the right person", async () => {
+  const { head, body } = await draftFrom({
+    From: '"Silva, Ana" <ana@x.com>',
+    Subject: "Lunch",
+    "Message-ID": "<2@x>",
+    References: "<1@x>",
+  });
+  expect(head).toContain("To: ana@x.com\r\nSubject: Re: Lunch\r\nIn-Reply-To: <2@x>\r\nReferences: <1@x> <2@x>");
+  expect(body).toBe("Olá\r\nAna");
+});
+
+test("a follow-up to your own message goes to its recipients", async () => {
+  const { head } = await draftFrom({ From: "Me <me@example.com>", To: "Bo <bo@x.com>, cy@x.com", Subject: "Re: Café" });
+  expect(head).toContain("To: bo@x.com, cy@x.com");
+  expect(head).toContain(`Subject: =?UTF-8?B?${Buffer.from("Re: Café").toString("base64")}?=`);
+});
+
+test("a subject cannot smuggle in another header", async () => {
+  const { head } = await draftFrom({ From: "a@x.com", Subject: "Hi\r\nBcc: thief@x.com" });
+  expect(head).not.toMatch(/^Bcc:/m);
 });

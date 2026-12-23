@@ -27,6 +27,8 @@ export type Task = {
   parentId?: string;
   updatedAt: string;
   url?: string;
+  /** Assigned from Docs or Chat. Deleting it here would delete the original there too. */
+  assigned: boolean;
 };
 
 export type TaskList = { id: string; title: string; tasks: Task[] };
@@ -41,21 +43,28 @@ export class GoogleApiError extends Error {
   }
 }
 
-const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/";
-const TASKS = "https://tasks.googleapis.com/tasks/v1/";
+export const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/";
+export const TASKS = "https://tasks.googleapis.com/tasks/v1/";
 
 type Params = Record<string, string | string[] | undefined>;
 
-async function get<T>(accessToken: string, base: string, path: string, params: Params = {}): Promise<T> {
+type Request = { method?: "GET" | "POST" | "PATCH" | "DELETE"; params?: Params; body?: unknown };
+
+export async function call<T>(accessToken: string, base: string, path: string, request: Request = {}): Promise<T> {
   const url = new URL(path, base);
-  for (const [name, value] of Object.entries(params)) {
+  for (const [name, value] of Object.entries(request.params ?? {})) {
     for (const each of [value ?? []].flat()) url.searchParams.append(name, each);
   }
   const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    method: request.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(request.body !== undefined && { "Content-Type": "application/json" }),
+    },
+    body: request.body === undefined ? undefined : JSON.stringify(request.body),
     cache: "no-store",
   });
-  if (response.ok) return (await response.json()) as T;
+  if (response.ok) return (response.status === 204 ? undefined : await response.json()) as T;
   if (response.status === 401) throw new ReconnectError("Google rejected the access token");
   const body = (await response.json().catch(() => ({}))) as {
     error?: { details?: { reason?: string }[]; errors?: { reason?: string }[] };
@@ -63,6 +72,9 @@ async function get<T>(accessToken: string, base: string, path: string, params: P
   const reason = body.error?.details?.find((d) => d.reason)?.reason ?? body.error?.errors?.[0]?.reason;
   throw new GoogleApiError(base === GMAIL ? "Gmail" : "Google Tasks", response.status, reason);
 }
+
+export const get = <T>(accessToken: string, base: string, path: string, params: Params = {}) =>
+  call<T>(accessToken, base, path, { params });
 
 /** Runs a few requests at a time, to stay inside Google's per-user rate limits. */
 async function mapLimited<T, R>(items: T[], fn: (item: T) => Promise<R>, limit = 8): Promise<R[]> {
@@ -78,14 +90,14 @@ async function mapLimited<T, R>(items: T[], fn: (item: T) => Promise<R>, limit =
   return results;
 }
 
-type GmailMessage = {
+export type GmailMessage = {
   labelIds?: string[];
   snippet?: string;
   internalDate: string;
   payload?: { headers?: { name: string; value: string }[] };
 };
 
-const header = (message: GmailMessage, name: string) =>
+export const header = (message: GmailMessage, name: string) =>
   message.payload?.headers?.find((h) => h.name.toLowerCase() === name)?.value;
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
@@ -158,6 +170,7 @@ type ApiTask = {
   position: string;
   updated: string;
   webViewLink?: string;
+  assignmentInfo?: unknown;
 };
 
 /** Every list with its open tasks, in the order Google Tasks stores them. */
@@ -182,6 +195,7 @@ export async function readTasks(accessToken: string): Promise<TaskList[]> {
         parentId: task.parent,
         updatedAt: task.updated,
         url: task.webViewLink,
+        assigned: task.assignmentInfo !== undefined,
       })),
     };
   });

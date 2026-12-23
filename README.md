@@ -2,7 +2,12 @@
 
 A calm, conversation-first app for reaching inbox zero and acting on tasks.
 
-So far it connects to Gmail and Google Tasks, read-only, and shows a plain page that proves the connection works. The real screens come later.
+So far it connects to Gmail and Google Tasks and shows a plain page for trying each action. The real screens come later.
+
+- **Emails:** archive, move to a label, delete (to Trash), and draft a reply
+- **Tasks:** add, complete and delete
+
+Nothing happens until you press a button, and the page can undo the last action (except a saved draft).
 
 ## Set up Google (once)
 
@@ -34,14 +39,15 @@ If you host the app, set `APP_URL` to its https address and add `<APP_URL>/auth/
 
 ## How it handles your data
 
-- It asks for `gmail.readonly` and `tasks.readonly` only, so Google refuses any attempt to change something.
+- It asks for `gmail.modify` and `tasks`. Google's Gmail permission also covers sending, but the app has no code that sends email. It can't delete email for good, only move it to Trash.
 - Mail and tasks are read when the page loads and are not stored.
 - The sign-in is kept in an encrypted cookie in your browser. **Disconnect Google** withdraws the access at Google and deletes the cookie.
 
 ## Code
 
-- `src/lib/google.ts`: `readInbox` and `readTasks`, for the screens to build on
+- `src/lib/google.ts`: reads the inbox and tasks
+- `src/lib/changes.ts`: every change to an email or task, and how to undo it
 - `src/lib/oauth.ts`: Google sign-in and tokens
-- `src/app/page.tsx`: the temporary connection page
+- `src/app/page.tsx`: the temporary page for trying the connection, with its actions in `src/app/actions.ts`
 
 Checks: `npm test`, `npm run typecheck`, `npm run build`.

@@ -1,11 +1,13 @@
+import { readLabels, type Label } from "@/lib/changes";
 import { configProblems, getConfig } from "@/lib/config";
 import { GoogleApiError, readInbox, readTasks, type Inbox, type TaskList } from "@/lib/google";
 import { getAccessToken, ReconnectError } from "@/lib/oauth";
-import { getRefreshToken } from "@/lib/session";
+import { getNotice, getRefreshToken } from "@/lib/session";
+import { add, archive, complete, draft, move, remove, trash, undoLast } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-// A plain page that proves the connection works. The real screens replace it.
+// A plain page for trying the connection. The real screens replace it.
 
 const PROBLEMS: Record<string, string> = {
   expired: "That sign-in took too long or was already used. Please try again.",
@@ -16,13 +18,17 @@ const PROBLEMS: Record<string, string> = {
     "Disconnected here, but Google did not confirm it. You can remove Getrdone at myaccount.google.com/connections.",
 };
 
-type Result = { inbox: Inbox; lists: TaskList[] } | { reconnect: true } | { error: string };
+type Result = { inbox: Inbox; labels: Label[]; lists: TaskList[] } | { reconnect: true } | { error: string };
 
 async function load(refreshToken: string): Promise<Result> {
   try {
     const accessToken = await getAccessToken(getConfig(), refreshToken);
-    const [inbox, lists] = await Promise.all([readInbox(accessToken, { pageSize: 5 }), readTasks(accessToken)]);
-    return { inbox, lists };
+    const [inbox, labels, lists] = await Promise.all([
+      readInbox(accessToken, { pageSize: 5 }),
+      readLabels(accessToken),
+      readTasks(accessToken),
+    ]);
+    return { inbox, labels, lists };
   } catch (error) {
     if (error instanceof ReconnectError) return { reconnect: true };
     console.error("Reading from Google failed:", error instanceof Error ? error.message : error);
@@ -59,6 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
 
   const { problem } = await searchParams;
   const refreshToken = await getRefreshToken(getConfig());
+  const notice = refreshToken ? await getNotice(getConfig()) : null;
   const result = refreshToken ? await load(refreshToken) : null;
 
   return (
@@ -68,7 +75,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
 
       {!result && (
         <>
-          <p>Connect Gmail and Google Tasks. Getrdone can read them but cannot change anything.</p>
+          <p>Connect Gmail and Google Tasks. Getrdone changes something only when you press its button, and never sends email.</p>
           <Connect label="Connect Google" />
         </>
       )}
@@ -84,29 +91,86 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
 
       {result && "inbox" in result && (
         <>
-          <p>Connected to {result.inbox.account}, read-only.</p>
+          <p>Connected to {result.inbox.account}.</p>
+          {notice && (
+            <form action={undoLast} role="status">
+              {notice.text} {notice.undo && <button>Undo</button>}
+            </form>
+          )}
+
           <h2>Gmail</h2>
           <p>
-            {result.inbox.total} conversations in the inbox, {result.inbox.unread} unread. Newest five:
+            {result.inbox.total} conversations in the inbox, {result.inbox.unread} unread. The newest:
           </p>
           <ul>
             {result.inbox.items.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} style={{ marginBottom: "1rem" }}>
                 <a href={item.url}>{item.subject}</a>, from {item.from}
+                <form>
+                  <input type="hidden" name="threadId" value={item.id} />
+                  <button formAction={archive}>Archive</button> <button formAction={trash}>Delete</button>{" "}
+                  {result.labels.length > 0 && (
+                    <>
+                      <select name="labelId" aria-label="Label">
+                        {result.labels.map((label) => (
+                          <option key={label.id} value={label.id}>
+                            {label.name}
+                          </option>
+                        ))}
+                      </select>{" "}
+                      <button formAction={move}>Move</button>
+                    </>
+                  )}
+                </form>
+                <details>
+                  <summary>Draft a reply</summary>
+                  <form action={draft}>
+                    <input type="hidden" name="threadId" value={item.id} />
+                    <textarea name="text" aria-label="Reply" rows={4} required style={{ width: "100%" }} />
+                    <button>Save draft</button>
+                  </form>
+                </details>
               </li>
             ))}
           </ul>
+
           <h2>Google Tasks</h2>
+          <form action={add}>
+            <input name="title" aria-label="New task" placeholder="New task" maxLength={1024} required />{" "}
+            <input name="due" type="date" aria-label="Date" />{" "}
+            <select name="listId" aria-label="List">
+              {result.lists.map((list) => (
+                <option key={list.id} value={list.id}>
+                  {list.title}
+                </option>
+              ))}
+            </select>{" "}
+            <button>Add</button>
+          </form>
           <p>
-            {result.lists.reduce((sum, list) => sum + list.tasks.length, 0)} open tasks in {result.lists.length} lists:
+            Open tasks: {result.lists.reduce((sum, list) => sum + list.tasks.length, 0)}. Lists: {result.lists.length}.
           </p>
-          <ul>
-            {result.lists.map((list) => (
-              <li key={list.id}>
-                {list.title}: {list.tasks.length}
-              </li>
-            ))}
-          </ul>
+          {result.lists.map((list) => (
+            <details key={list.id}>
+              <summary>
+                {list.title} ({list.tasks.length})
+              </summary>
+              <ul>
+                {list.tasks.map((task) => (
+                  <li key={task.id}>
+                    {task.title}
+                    {task.due && `, ${task.due}`}
+                    <form>
+                      <input type="hidden" name="listId" value={list.id} />
+                      <input type="hidden" name="taskId" value={task.id} />
+                      <button formAction={complete}>Complete</button>{" "}
+                      {!task.assigned && <button formAction={remove}>Delete</button>}
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
         </>
       )}
 

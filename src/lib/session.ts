@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import type { Config } from "./config";
+import type { Undo } from "./changes";
 import type { Pending } from "./oauth";
 import { seal, unseal } from "./seal";
 
@@ -38,4 +39,22 @@ export async function takePending(config: Config): Promise<Pending | null> {
   const value = jar.get(PENDING)?.value;
   jar.delete(PENDING);
   return unseal<Pending>(value, config.sessionSecret, PENDING);
+}
+
+const NOTICE = "getrdone_notice";
+
+/** What the last action did, shown on the next page load with a way to reverse it. */
+export type Notice = { text: string; undo?: Undo };
+
+export async function saveNotice(config: Config, notice: Notice): Promise<void> {
+  const value = seal(notice, config.sessionSecret, NOTICE);
+  (await cookies()).set(NOTICE, value, { ...options(config), maxAge: 600 });
+}
+
+export async function getNotice(config: Config): Promise<Notice | null> {
+  return unseal<Notice>((await cookies()).get(NOTICE)?.value, config.sessionSecret, NOTICE);
+}
+
+export async function clearNotice(): Promise<void> {
+  (await cookies()).delete(NOTICE);
 }

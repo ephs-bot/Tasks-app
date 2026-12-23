@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Config } from "./config";
 
-/** Read-only on purpose: Google itself refuses any change made with these. */
+/**
+ * gmail.modify reads, archives, moves, trashes and drafts, but cannot delete mail for good.
+ * It would also allow sending, which Google does not split out. This app has no code that sends.
+ */
 export const SCOPES = [
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/tasks.readonly",
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/tasks",
 ];
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
