@@ -1,0 +1,9 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+# Secrets: this repository is public
+.env*
+!.env.example
+client_secret*.json
+credentials.json
