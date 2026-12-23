@@ -6,7 +6,7 @@ body { margin: 0; }
 .bg-misty-hills { --bg: #f3ece1; --ink: #21160f; --soft: #524135; --line: #d3c2b1; --me: #80300f; --panel: #f3ece1; --foot: #45352a; }
 .bg-dusk { --bg: #2c1a2a; --ink: #fff3e8; --soft: #ecccba; --line: #7a4a5c; --me: #ffc48a; --panel: #3a2236; --foot: #ecccba; }
 .bg-forest { --bg: #1d2720; --ink: #f6f4e6; --soft: #cfd6bd; --line: #56695a; --me: #ecd48c; --panel: #26332a; --foot: #cfd6bd; }
-.bg-still-water { --bg: #e7eae1; --ink: #141d1b; --soft: #3f4f4a; --line: #b9c6bd; --me: #7c3410; --panel: #e7eae1; --foot: #33423e; }
+.bg-still-water { --bg: #e7eae1; --ink: #141d1b; --soft: #3f4f4a; --line: #b9c6bd; --me: #7c3410; --panel: #e7eae1; --foot: #2c3a36; }
 .bg-raked-sand { --bg: #f1e4cf; --ink: #21150c; --soft: #4f3b29; --line: #c9ae86; --me: #7a2707; --panel: #f4e9d8; --foot: #4f3b29; }
 .bg-first-light { --bg: #fae3cf; --ink: #2b110e; --soft: #573128; --line: #dba985; --me: #7e1c2b; --panel: #fcebdc; --foot: #2b110e; }
 .bg-enso { --bg: #6a2f1f; --ink: #fff6ec; --soft: #fbe0cd; --line: #b0705a; --me: #ffdca8; --panel: #592718; --foot: #fbe0cd; }
