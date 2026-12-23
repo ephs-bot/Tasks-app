@@ -55,6 +55,12 @@ function gmail(me, path, method, params, body) {
   if (path === "labels") return json({ labels: me.labels });
   const inbox = me.threads.filter((t) => t.labels.includes("INBOX"));
   if (path === "labels/INBOX") return json({ threadsTotal: inbox.length, threadsUnread: 1 });
+  if (path === "messages") return json({ messages: inbox.map(({ id }) => ({ id: `${id}-1`, threadId: id })) });
+  if (path.startsWith("messages/")) {
+    const thread = me.threads.find((t) => path === `messages/${t.id}-1`);
+    if (!thread) return json({ error: {} }, 404);
+    return json({ id: `${thread.id}-1`, threadId: thread.id, labelIds: thread.labels, snippet: thread.text, internalDate: String(new Date(thread.date).getTime()), payload: { headers: [{ name: "Subject", value: thread.subject }, { name: "From", value: thread.from }] } });
+  }
   if (path === "threads") {
     const words = params.get("q")?.toLowerCase().split(/\s+/);
     const found = words ? me.threads.filter((t) => words.every((w) => `${t.subject} ${t.from} ${t.text}`.toLowerCase().includes(w))) : inbox;
@@ -211,13 +217,13 @@ function claude(request) {
 
 function stream({ calls }) {
   const id = Math.random().toString(36).slice(2);
-  const events = [{ type: "message_start", message: { id: `msg_${id}`, type: "message", role: "assistant", model: "stand-in", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }];
+  const events = [{ type: "message_start", message: { id: `msg_${id}`, type: "message", role: "assistant", model: "stand-in", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1 } } }];
   const block = (index, content_block, deltas) => events.push({ type: "content_block_start", index, content_block }, ...deltas.map((delta) => ({ type: "content_block_delta", index, delta })), { type: "content_block_stop", index });
   block(0, { type: "thinking", thinking: "", signature: "" }, [{ type: "signature_delta", signature: `sig-${id}` }]);
   calls.forEach(([name, input], i) => {
     block(i + 1, { type: "tool_use", id: `toolu_${id}${i}`, name, input: {} }, (JSON.stringify(input).match(/[\s\S]{1,40}/g) ?? []).map((partial_json) => ({ type: "input_json_delta", partial_json })));
   });
-  events.push({ type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 1 } }, { type: "message_stop" });
+  events.push({ type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 3000 } }, { type: "message_stop" });
   return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "Content-Type": "text/event-stream" } });
 }
 

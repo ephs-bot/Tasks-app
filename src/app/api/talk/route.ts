@@ -24,6 +24,7 @@ const requestSchema = z.object({
   undone: z.array(z.string().max(500)).max(50).optional(),
   about: z.object({ kind: z.enum(["email", "task"]), id: z.string() }).optional(),
   timeZone: z.string().refine(isTimeZone),
+  known: z.string().optional(),
 });
 
 export async function POST(request: Request) {

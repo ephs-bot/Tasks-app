@@ -76,38 +76,43 @@ test("a withdrawn sign-in asks the person to reconnect", async () => {
   await expect(getAccessToken(config, "refresh-withdrawn")).rejects.toBeInstanceOf(ReconnectError);
 });
 
-test("an inbox conversation takes its subject from the first message and the rest from the latest received", async () => {
-  const message = (from: string, date: number, labelIds: string[]) => ({
-    labelIds,
-    snippet: "Tom &amp; Ana &lt;3",
-    internalDate: String(date),
-    payload: { headers: [{ name: "From", value: from }, { name: "Subject", value: `Plan ${date}` }] },
-  });
+test("the whole inbox is read once, and after that only what is new", async () => {
+  let messages = [{ id: "m3", threadId: "t2" }, { id: "m2", threadId: "t1" }, { id: "m1", threadId: "t1" }];
+  let slow = false;
   const calls = fakeGoogle(({ url }) => {
     if (url.pathname.endsWith("/profile")) return { emailAddress: "me+x@example.com" };
-    if (url.pathname.endsWith("/labels/INBOX")) return { threadsTotal: 40, threadsUnread: 3 };
-    if (url.pathname.endsWith("/threads")) return { threads: [{ id: "t1" }], nextPageToken: "p2" };
-    return { messages: [message("a@x.com", 1, ["INBOX"]), message("b@x.com", 2, ["UNREAD"]), message("me", 3, ["DRAFT"])] };
+    if (url.pathname.endsWith("/labels/INBOX")) return { threadsTotal: 2 };
+    if (url.pathname.endsWith("/messages")) return url.searchParams.get("pageToken") ? { messages: messages.slice(2) } : { messages: messages.slice(0, 2), nextPageToken: "p2" };
+    if (slow) return Response.json({ error: { errors: [{ reason: "userRateLimitExceeded" }] } }, { status: 403 });
+    const id = url.pathname.split("/").at(-1)!;
+    return { labelIds: ["INBOX", "UNREAD"], snippet: "Tom &amp; Ana &lt;3", internalDate: id.slice(1), payload: { headers: [{ name: "From", value: `${id}@x.com` }, { name: "Subject", value: `Plan ${id}` }] } };
   });
-  expect(await readInbox("token")).toEqual({
-    account: "me+x@example.com",
-    total: 40,
-    unread: 3,
-    nextPageToken: "p2",
-    items: [
-      {
-        id: "t1",
-        subject: "Plan 1",
-        from: "b@x.com",
-        receivedAt: "1970-01-01T00:00:00.002Z",
-        snippet: "Tom & Ana <3",
-        unread: true,
-        inInbox: true,
-        url: "https://mail.google.com/mail/?authuser=me%2Bx%40example.com#all/t1",
-      },
-    ],
+  const read = () => calls.splice(0).filter((call) => /messages\/m/.test(call.url.pathname)).map((call) => call.url.pathname.split("/").at(-1));
+  const first = await readInbox("token");
+  expect(read().sort()).toEqual(["m2", "m3"]);
+  expect(first).toMatchObject({ account: "me+x@example.com", total: 2 });
+  expect(first.items.map((i) => i.id)).toEqual(["t2", "t1"]);
+  expect(first.items[1]).toEqual({
+    id: "t1",
+    messageId: "m2",
+    subject: "Plan m2",
+    from: "m2@x.com",
+    receivedAt: "1970-01-01T00:00:00.002Z",
+    snippet: "Tom & Ana <3",
+    unread: true,
+    inInbox: true,
+    url: "https://mail.google.com/mail/?authuser=me%2Bx%40example.com#all/t1",
   });
-  expect(calls.every((call) => call.method === "GET")).toBe(true);
+
+  // One conversation has a new message, one has left the inbox, and Gmail asks to slow down before it is read.
+  messages = [{ id: "m4", threadId: "t3" }, { id: "m2", threadId: "t1" }];
+  slow = true;
+  const second = await readInbox("token", first.items);
+  expect(second.items.map((i) => i.id)).toEqual(["t1"]);
+  slow = false;
+  read();
+  expect((await readInbox("token", second.items)).items.map((i) => i.id)).toEqual(["t3", "t1"]);
+  expect(read()).toEqual(["m4"]);
 });
 
 test("tasks are read from every list and every page, in Google's order", async () => {

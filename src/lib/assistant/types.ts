@@ -36,6 +36,8 @@ export type TalkRequest = {
   /** An email or task the person opened from Everything. */
   about?: { kind: "email" | "task"; id: string };
   timeZone: string;
+  /** What is already known of the inbox, sealed by the server, so that it needn't all be read again. */
+  known?: string;
 };
 
 export type TalkEvent =
@@ -43,5 +45,5 @@ export type TalkEvent =
   | { type: "result"; result: Result }
   | { type: "say"; text: string }
   | { type: "turn"; turn: Turn }
-  | { type: "state"; state: string }
+  | { type: "state"; state: string; /** What the session has cost so far, in dollars. */ spent: number }
   | { type: "problem"; problem: "reconnect" | "setup" | "restart" | "other"; text: string };

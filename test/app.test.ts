@@ -1,7 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, expect, test, vi } from "vitest";
 import { actionSchema, describeAll, problemWith, type Action } from "../src/lib/assistant/actions";
-import { explain, forgetThinking } from "../src/lib/assistant/talk";
+import { costOf } from "../src/lib/assistant/cost";
+import { briefing, forgotten, itemLine } from "../src/lib/assistant/prompt";
+import { explain, forgetThinking, lean } from "../src/lib/assistant/talk";
 import { groupItems, isReading, sayDay, taskItems, type Item } from "../src/lib/items";
 import { lookFromCookie, lookFromWords, wantsLookMenu } from "../src/lib/looks";
 import { minutesFromWords, sayLeft } from "../src/lib/timer";
@@ -128,4 +130,43 @@ test("names of emails and tasks are found in a sentence", () => {
   expect(withoutNames("Priya holds [your order](e3).")).toBe("Priya holds your order.");
   // While it is still being written, half a name never shows its brackets.
   for (const half of ["Holds [your or", "Holds [your or]", "Holds [your or](", "Holds [your or](e"]) expect(withoutNames(half)).toBe("Holds your or");
+});
+
+test("Claude gets short lines, without long web addresses", () => {
+  const today = "2026-12-23";
+  expect(itemLine(items[3], today)).toBe("t3 | Deck | 2d ago, lives in SharePoint | See contoso.sharepoint.com");
+  expect(itemLine(items[4], today)).toBe("t4 | Shorter list example.org | 126d ago, something to read");
+  // With hundreds of open tasks, the start of a session has to stay small.
+  const many = Array.from({ length: 400 }, (_, i) => ({ ...items[3], ref: `t${i}`, title: "Read the piece about gardens", text: `https://example.org/${"a".repeat(200)}`, link: undefined }));
+  expect(briefing({ items: many, places, inboxTotal: 0, memory: null, now: "Noon", today }).lists.length).toBeLessThan(400 * 70);
+});
+
+test("opened emails lose tracking codes and quoted history, not words", () => {
+  const long = `https://news.example.org/read?u=${"x".repeat(200)}`;
+  expect(lean(`Read it here (${long}).`, false)).toBe("Read it here (https://news.example.org/read).");
+  expect(lean(`Go https://t.example.org/${"y".repeat(200)} now`, false)).toBe("Go https://t.example.org/… now");
+  expect(lean("Fog, please.\n\n> Harbor Grey or Fog?\n> Priya", true)).toBe("Fog, please.\n\n");
+  expect(lean("> quoted by hand", false)).toBe("> quoted by hand");
+  expect(lean("> only a quote", true)).toBe("> only a quote");
+});
+
+test("the cost of a request adds up", () => {
+  const usage = { input_tokens: 1000, output_tokens: 1000, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 12_000, cache_creation: { ephemeral_1h_input_tokens: 10_000, ephemeral_5m_input_tokens: 2000 } };
+  expect(costOf(usage as Anthropic.Usage)).toBeCloseTo(0.004 + 0.02 + 0.002 + 0.08 + 0.01);
+});
+
+test("what has been left alone comes up, a different handful each time", () => {
+  const today = "2026-12-23";
+  const old = Array.from({ length: 40 }, (_, i) => ({ ...items[4], ref: `t${i + 10}` }));
+  const chosen = forgotten([...items, ...old], today);
+  expect(chosen).toHaveLength(16);
+  expect(chosen.every((i) => i.date < "2026-11-09")).toBe(true);
+  let turn = 0;
+  expect(forgotten(old, today, () => turn++)[0].ref).toBe("t10");
+  expect(forgotten(old, today, () => turn--)[0].ref).toBe("t49");
+  // Something set aside for later stays out of it.
+  const later = [{ kind: "task" as const, id: items[4].id, title: "", until: "2027-01-05", why: "" }];
+  const start = (memory: object) => briefing({ items: [items[4]], places, inboxTotal: 0, memory: { facts: [], ideas: [], later: [], ...memory } as never, now: "Noon", today }).session;
+  expect(start({})).toContain("<forgotten>");
+  expect(start({ later })).not.toContain("<forgotten>");
 });

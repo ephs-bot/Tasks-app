@@ -1,20 +1,24 @@
-import { currentToken, refuse } from "@/lib/access";
-import { loadItems } from "@/lib/assistant/load";
+import { currentToken, fromOurPages, refuse } from "@/lib/access";
+import { loadItems, openKnown, sealKnown } from "@/lib/assistant/load";
+import { getConfig } from "@/lib/config";
 import { GoogleApiError } from "@/lib/google";
 import type { Item } from "@/lib/items";
 import { emptyMemory, openMemory, type Memory } from "@/lib/memory";
 import { ReconnectError } from "@/lib/oauth";
 
-export type Everything = { items: Item[]; inboxTotal: number; memory: Memory; memoryFailed: boolean };
+export type Everything = { items: Item[]; inboxTotal: number; memory: Memory; memoryFailed: boolean; /** To send with the next load. */ known: string };
 
-/** Every open task and the newest emails, with what the app has learned. */
-export async function GET() {
+/** Every open task and every email in the inbox, with what the app has learned. */
+export async function POST(request: Request) {
+  if (!fromOurPages(request)) return refuse(403);
   try {
+    const { known: before } = (await request.json().catch(() => ({}))) as { known?: unknown };
+    const secret = getConfig().sessionSecret;
     const token = await currentToken();
     if (!token) return refuse(401);
     let memoryFailed = false;
-    const [{ items, inboxTotal }, memory] = await Promise.all([
-      loadItems(token),
+    const [{ items, inboxTotal, known }, memory] = await Promise.all([
+      loadItems(token, openKnown(typeof before === "string" ? before : undefined, secret)),
       openMemory(token)
         .read()
         .catch((error: unknown) => {
@@ -24,7 +28,7 @@ export async function GET() {
           return emptyMemory();
         }),
     ]);
-    return Response.json({ items, inboxTotal, memory, memoryFailed } satisfies Everything);
+    return Response.json({ items, inboxTotal, memory, memoryFailed, known: sealKnown(known, secret) } satisfies Everything);
   } catch (error) {
     if (error instanceof ReconnectError) return refuse(401);
     console.error("Reading from Google failed:", error instanceof Error ? error.message : error);

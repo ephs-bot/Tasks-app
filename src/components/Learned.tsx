@@ -6,7 +6,7 @@ import { capital, dayIn, sayDay } from "@/lib/items";
 import type { Fact, Memory } from "@/lib/memory/memory";
 import { clearTalk } from "./useTalk";
 
-export function Learned({ data, onMemory }: { data: Everything; onMemory: (memory: Memory) => void }) {
+export function Learned({ data, spent, onMemory }: { data: Everything; spent: number; onMemory: (memory: Memory) => void }) {
   const { memory } = data;
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [forgotten, setForgotten] = useState<{ fact: Fact; at: number }[]>([]);
@@ -119,6 +119,7 @@ export function Learned({ data, onMemory }: { data: Everything; onMemory: (memor
           )}
           <div className="source">
             <p>These notes live in a private folder in your Google Drive. Your emails and tasks stay in Google.</p>
+            {spent > 0 && <p>This session has used about ${Math.max(0.01, spent).toFixed(2)} of Claude.</p>}
             <form action="/auth/disconnect" method="post" onSubmit={clearTalk}>
               <button>Disconnect Google</button>
             </form>
