@@ -1,4 +1,4 @@
-export const BACKGROUNDS = ["Oat paper", "Raked sand", "First light", "Enso", "Candle"] as const;
+export const BACKGROUNDS = ["Oat paper", "Misty hills", "Dusk", "Forest", "Still water", "Raked sand", "First light", "Enso", "Candle"] as const;
 export const TYPEFACES = ["Typewriter", "Book", "Soft", "Letter"] as const;
 export type Background = (typeof BACKGROUNDS)[number];
 export type Typeface = (typeof TYPEFACES)[number];
