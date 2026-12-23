@@ -241,19 +241,23 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.hostname === "api.anthropic.com") {
     const request = JSON.parse(raw);
-    // Like the real service, refuse a conversation whose earlier messages were edited.
+    // Like the real service, refuse a conversation whose instructions, tools or earlier messages have changed.
+    const heldTo = (messages) => JSON.stringify([request.system, request.tools, messages]);
     const last = request.messages.findLast((m) => m.role === "assistant");
     for (const block of last?.content ?? []) {
       if (block.type !== "thinking") continue;
       const known = histories.get(block.signature);
-      if (known !== JSON.stringify(request.messages.slice(0, request.messages.indexOf(last)))) return json({ type: "error", error: { type: "invalid_request_error", message: "history was edited" } }, 400);
+      if (known !== heldTo(request.messages.slice(0, request.messages.indexOf(last)))) return json({ type: "error", error: { type: "invalid_request_error", message: "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation." } }, 400);
     }
-    if (textOf(request.messages.at(-1)).includes("please fail")) return json({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, 400);
+    const wanted = textOf(request.messages.at(-1)).match(/please fail: (\w+)/)?.[1];
+    if (wanted) return Response.json({ type: "error", error: { type: wanted, message: "Not this time" } }, { status: wanted === "billing_error" ? 402 : 400, headers: { "request-id": "req_standin" } });
     const answer = claude(request);
     if (answer.error) return json({ type: "error", error: { type: "invalid_request_error", message: answer.error } }, 400);
     const response = stream(answer);
     const text = await response.clone().text();
-    histories.set(text.match(/sig-\w+/)[0], JSON.stringify(request.messages));
+    histories.set(text.match(/sig-\w+/)[0], heldTo(request.messages));
+    // As if the app were updated after this reply.
+    if (textOf(request.messages.at(-1)).includes("update the app")) histories.set(text.match(/sig-\w+/)[0], "other instructions");
     return response;
   }
   return realFetch(input, init);

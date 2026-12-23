@@ -42,4 +42,4 @@ export type TalkEvent =
   | { type: "say"; text: string }
   | { type: "turn"; turn: Turn }
   | { type: "state"; state: string }
-  | { type: "problem"; problem: "reconnect" | "setup" | "other"; text: string };
+  | { type: "problem"; problem: "reconnect" | "setup" | "restart" | "other"; text: string };

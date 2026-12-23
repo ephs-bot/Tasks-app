@@ -10,6 +10,10 @@ type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => voi
 
 export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }: Props) {
   const { entries, draft, setDraft, busy } = talk;
+  const startOver = () => {
+    talk.startOver();
+    time.clear();
+  };
   const scroller = useRef<HTMLElement>(null);
   const current = lastTurn(entries);
   const lastEntry = entries.at(-1);
@@ -30,10 +34,7 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
       <div className="page talk">
         <div className="dateline">
           <h1>{date}</h1>
-          <button className="small" onClick={() => {
-              talk.startOver();
-              time.clear();
-            }}>
+          <button className="small" onClick={startOver}>
             New session
           </button>
         </div>
@@ -98,6 +99,10 @@ export function Talk({ talk, date, onType, onSay, onPick, onRead, onStay, time }
                       <form action="/auth/google/start" method="post">
                         <button className="mine">Sign in again</button>
                       </form>
+                    ) : entry.problem.kind === "restart" ? (
+                      <button className="mine" onClick={startOver}>
+                        Start a new session
+                      </button>
                     ) : (
                       index === entries.length - 1 && (
                         <button className="mine" onClick={() => talk.ask(entry.retry!, true)}>

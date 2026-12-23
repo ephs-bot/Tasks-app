@@ -279,10 +279,13 @@ test("a failed reply can be tried again, and a reload keeps the conversation", a
   void google;
   await say(page, "Hello");
   await heard(page, "Something that slipped.");
-  await say(page, "please fail");
-  await heard(page, "Claude had trouble answering.");
+  await say(page, "please fail: invalid_request_error");
+  await heard(page, "Claude couldn't accept this conversation (invalid_request_error, req_standin).");
+  await expect(page.getByRole("button", { name: "Start a new session" })).toBeVisible();
+  await say(page, "please fail: billing_error");
+  await heard(page, "Your Anthropic credit or payment needs attention");
   await page.reload();
-  await heard(page, "Claude had trouble answering.");
+  await heard(page, "Your Anthropic credit or payment needs attention");
   await say(page, "Any newsletters?");
   await heard(page, "Four newsletters came in this week.");
 });
@@ -466,4 +469,15 @@ test("staying with one thing, then saying it is done", async ({ page, google }) 
   expect(task(google(), "k-shelf").status).toBe("needsAction");
   await pick(page, "Complete it");
   await expect.poll(() => task(google(), "k-shelf").status).toBe("completed");
+});
+
+test("a conversation goes on after the app is updated", async ({ page, google }) => {
+  void google;
+  await say(page, "Hello");
+  await heard(page, "Something that slipped.");
+  await say(page, "update the app");
+  await say(page, "Any newsletters?");
+  await heard(page, "Four newsletters came in this week.");
+  await say(page, "Fog");
+  await heard(page, "Priya only needs the one word.");
 });

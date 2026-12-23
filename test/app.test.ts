@@ -1,5 +1,7 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, expect, test, vi } from "vitest";
 import { actionSchema, describeAll, problemWith, type Action } from "../src/lib/assistant/actions";
+import { explain, forgetThinking } from "../src/lib/assistant/talk";
 import { groupItems, isReading, sayDay, taskItems, type Item } from "../src/lib/items";
 import { lookFromCookie, lookFromWords, wantsLookMenu } from "../src/lib/looks";
 import { minutesFromWords, sayLeft } from "../src/lib/timer";
@@ -98,4 +100,24 @@ test("the length of a session is read from the person's words", () => {
   expect(sayLeft({ asked: 25, ends: 90_000 }, 0)).toBe("2 minutes left");
   expect(sayLeft({ asked: 25, ends: 30_000 }, 0)).toBe("The last minute");
   expect(sayLeft({ asked: 25, ends: 0 }, 0)).toBe("Your 25 minutes are up.");
+});
+
+test("thinking can be taken out of a conversation without losing what was said", () => {
+  const thinking = { type: "thinking" as const, thinking: "", signature: "x" };
+  const call = { type: "tool_use" as const, id: "1", name: "reply", input: { say: "Hello" } };
+  const messages = [{ role: "user" as const, content: "Hi" }, { role: "assistant" as const, content: [thinking, call] }, { role: "assistant" as const, content: [thinking] }];
+  expect(forgetThinking(messages)).toBe(true);
+  expect(messages[1].content).toEqual([call]);
+  expect(messages[2].content).toHaveLength(1);
+  expect(forgetThinking(messages)).toBe(false);
+});
+
+test("each failure says what the person can do", () => {
+  const failure = (status: number, type: string) => explain(Anthropic.APIError.generate(status, { type: "error", error: { type, message: "private words" } }, undefined, new Headers({ "request-id": "req_1" })));
+  expect(failure(400, "invalid_request_error")).toMatchObject({ problem: "restart", text: expect.stringContaining("(invalid_request_error, req_1)") });
+  expect(failure(402, "billing_error")).toMatchObject({ problem: "setup" });
+  expect(failure(413, "request_too_large")).toMatchObject({ problem: "restart" });
+  expect(failure(529, "overloaded_error").text).toContain("very busy");
+  expect(failure(500, "api_error").text).toContain("(api_error, req_1)");
+  for (const [status, type] of [[400, "invalid_request_error"], [500, "api_error"], [429, "rate_limit_error"]] as const) expect(failure(status, type).text).not.toContain("private");
 });
