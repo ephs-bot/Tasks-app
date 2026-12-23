@@ -272,7 +272,7 @@ test("Everything filters, finds and opens items", async ({ page, google }) => {
 test("the look changes by menu and by words, and is remembered", async ({ page, google }) => {
   void google;
   await page.getByRole("button", { name: "Look" }).click();
-  for (const background of ["Raked sand", "First light", "Enso", "Candle", "Oat paper"]) {
+  for (const background of ["Misty hills", "Dusk", "Forest", "Still water", "Raked sand", "First light", "Enso", "Candle", "Oat paper"]) {
     await page.getByRole("button", { name: background }).click();
     for (const typeface of ["Book", "Soft", "Letter", "Typewriter"]) {
       await page.getByRole("button", { name: typeface, exact: true }).click();
