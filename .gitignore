@@ -7,3 +7,5 @@ next-env.d.ts
 !.env.example
 client_secret*.json
 credentials.json
+test-results/
+playwright-report/

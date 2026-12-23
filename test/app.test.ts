@@ -1,0 +1,91 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { actionSchema, describeAll, problemWith, type Action } from "../src/lib/assistant/actions";
+import { groupItems, isReading, sayDay, taskItems, type Item } from "../src/lib/items";
+import { lookFromCookie, lookFromWords, wantsLookMenu } from "../src/lib/looks";
+import { driveStore } from "../src/lib/memory/drive";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const items: Item[] = [
+  { ref: "e1", kind: "email", id: "m1", title: "Paint", where: "Priya", text: "", date: "2026-12-14T10:00:00Z" },
+  ...taskItems([
+    {
+      id: "l1",
+      title: "To do",
+      tasks: [
+        { id: "a", title: "Passport", due: "2026-12-20", updatedAt: "2026-10-02T00:00:00Z", assigned: false },
+        { id: "b", title: "Post it", parentId: "a", updatedAt: "2026-12-01T00:00:00Z", assigned: false },
+        { id: "c", title: "Deck", notes: "See https://contoso.sharepoint.com/x.", updatedAt: "2026-12-21T00:00:00Z", assigned: false },
+        { id: "d", title: "Shorter list https://example.org/a", updatedAt: "2026-08-19T00:00:00Z", assigned: false },
+        { id: "f", title: "Budget", updatedAt: "2026-12-20T00:00:00Z", assigned: true },
+      ],
+    },
+  ]),
+];
+const places = { lists: [{ id: "l1", title: "To do" }], labels: [{ id: "L1", name: "House" }] };
+
+test("everything falls into plain groups", () => {
+  const names = groupItems(items, "All", "", "2026-12-23").map((g) => [g.name, g.items.length]);
+  expect(names).toEqual([["Due", 1], ["Inbox", 1], ["When you're at work", 1], ["To do", 2], ["To read", 1]]);
+  expect(groupItems(items, "Tasks", "", "2026-12-23").flatMap((g) => g.items).some(isReading)).toBe(false);
+  expect(groupItems(items, "All", "nothing like it", "2026-12-23")).toEqual([]);
+  expect(items[2].under).toBe("Passport");
+  expect(items[3].link).toBe("https://contoso.sharepoint.com/x");
+});
+
+test("days read the way people say them", () => {
+  const today = "2026-12-23";
+  expect(["2026-12-23", "2026-12-24", "2026-12-22", "2026-12-28", "2026-12-18", "2026-10-02", "2025-10-02"].map((d) => sayDay(d, today))).toEqual([
+    "today", "tomorrow", "yesterday", "Monday", "last Friday", "October 2", "October 2, 2025",
+  ]);
+});
+
+test("only actions that make sense can be offered", () => {
+  const problem = (action: Action, hasDraft = false) => problemWith(action, items, places, hasDraft);
+  expect(problem({ do: "archive", ref: "e1" })).toBeNull();
+  expect(problem({ do: "archive", ref: "t1" })).toMatch(/email/);
+  expect(problem({ do: "complete", ref: "e9" })).toMatch(/doesn't exist/);
+  expect(problem({ do: "delete", ref: "t5" })).toMatch(/assigned/);
+  expect(problem({ do: "save_draft", ref: "e1" })).toMatch(/draft/);
+  expect(problem({ do: "save_draft", ref: "e1" }, true)).toBeNull();
+  expect(problem({ do: "label", ref: "e1", label: "house" })).toBeNull();
+  expect(problem({ do: "label", ref: "e1", label: "Garden" })).toMatch(/no label/);
+  expect(actionSchema.safeParse({ do: "send", ref: "e1" }).success).toBe(false);
+});
+
+test("the app says what an option will really do", () => {
+  const say = (actions: Action[]) => describeAll(actions, items, "2026-12-23");
+  expect(say([{ do: "trash", ref: "e1" }])).toBe("moves “Paint” to Trash");
+  expect(say(["t1", "t2", "t3"].map((ref) => ({ do: "complete", ref })))).toBe("completes 3 tasks");
+  expect(say([])).toBe("");
+  expect(describeAll([{ do: "archive", ref: "e1" }], items, "2026-12-23", "e1")).toBe("archives this email");
+});
+
+test("a change of look is told apart from ordinary words", () => {
+  expect(lookFromWords("Candle please, with the book font")).toEqual({ background: "Candle", typeface: "Book" });
+  expect(lookFromWords("use the letter typeface")).toEqual({ typeface: "Letter" });
+  for (const words of ["buy a candle for the book club", "book", "letter", "write a letter to Sam"]) expect(lookFromWords(words)).toBeNull();
+  expect(wantsLookMenu("change the background")).toBe(true);
+  expect(lookFromCookie("enso.soft")).toEqual({ background: "Enso", typeface: "Soft" });
+  expect(lookFromCookie("<script>")).toEqual({ background: "Oat paper", typeface: "Typewriter" });
+});
+
+test("memory is created once, then updated in place", async () => {
+  let file: string | null = null;
+  const methods: string[] = [];
+  vi.stubGlobal("fetch", async (input: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    methods.push(method);
+    if (method === "POST") file = String(init.body).split("\r\n\r\n")[2].split("\r\n--")[0];
+    if (method === "PATCH") file = String(init.body);
+    if (input.includes("alt=media")) return new Response(file);
+    return Response.json({ files: file ? [{ id: "f" }] : [] });
+  });
+  const store = driveStore("token");
+  expect((await store.read()).facts).toEqual([]);
+  const add = (id: string) => store.change((m) => void m.facts.push({ id, text: "…é", from: "", at: "" }));
+  await add("1");
+  await add("2");
+  expect((await store.read()).facts.map((f) => f.id)).toEqual(["1", "2"]);
+  expect(methods.filter((m) => m !== "GET")).toEqual(["POST", "PATCH"]);
+});
