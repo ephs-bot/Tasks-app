@@ -147,6 +147,66 @@ export async function readInbox(
   };
 }
 
+type Part = { mimeType?: string; filename?: string; body?: { data?: string }; parts?: Part[] };
+
+export type EmailMessage = {
+  id: string;
+  from: string;
+  to: string;
+  sentAt: string;
+  text: string;
+  attachments: string[];
+};
+
+/** A rough text version of an HTML email, keeping links. The result is plain text, never safe to use as HTML. */
+function htmlToText(html: string): string {
+  const text = html
+    .replace(/<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/<a\b[^>]*?\bhref\s*=\s*["'](https?:[^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi, "$2 ($1)")
+    .replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#(x[0-9a-f]+|\d+);/gi, (entity, code: string) => {
+      const point = /^x/i.test(code) ? parseInt(code.slice(1), 16) : Number(code);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : entity;
+    });
+  return decode(text).replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function readBody(payload: Part): { text: string; attachments: string[] } {
+  const found: Record<string, string[]> = { "text/plain": [], "text/html": [] };
+  const attachments: string[] = [];
+  const visit = (part: Part) => {
+    if (part.filename) attachments.push(part.filename);
+    else if (part.body?.data) found[part.mimeType ?? ""]?.push(Buffer.from(part.body.data, "base64url").toString("utf8"));
+    part.parts?.forEach(visit);
+  };
+  visit(payload);
+  const plain = found["text/plain"].join("\n").trim();
+  return { text: plain || found["text/html"].map(htmlToText).join("\n"), attachments };
+}
+
+/** The full text of a conversation, oldest message first, without unsent drafts. */
+export async function readThread(accessToken: string, threadId: string): Promise<EmailMessage[]> {
+  const { messages = [] } = await get<{ messages?: (GmailMessage & { id: string; payload?: Part })[] }>(
+    accessToken,
+    GMAIL,
+    `threads/${encodeURIComponent(threadId)}`,
+    { format: "full" },
+  );
+  return messages
+    .filter((message) => !message.labelIds?.includes("DRAFT"))
+    .map((message) => ({
+      id: message.id,
+      from: header(message, "from") ?? "",
+      to: header(message, "to") ?? "",
+      sentAt: new Date(Number(message.internalDate)).toISOString(),
+      ...readBody(message.payload ?? {}),
+    }));
+}
+
 async function allPages<T>(accessToken: string, path: string, params: Params): Promise<T[]> {
   const items: T[] = [];
   let pageToken: string | undefined;

@@ -5,7 +5,9 @@ export type Undo =
   | { kind: "archive"; threadId: string }
   | { kind: "move"; threadId: string; labelId: string; alreadyLabelled: boolean }
   | { kind: "trash"; threadId: string }
-  | { kind: "add-task" | "complete-task" | "delete-task"; listId: string; taskId: string };
+  | { kind: "add-task" | "complete-task" | "delete-task"; listId: string; taskId: string }
+  | { kind: "update-task"; listId: string; taskId: string; before: TaskFields }
+  | { kind: "move-task"; listId: string; taskId: string; from: { listId: string; parentId?: string } };
 
 const threadPath = (id: string, action = "") => `threads/${encodeURIComponent(id)}${action}`;
 const taskPath = (listId: string, taskId?: string) =>
@@ -125,6 +127,38 @@ export async function deleteTask(token: string, listId: string, taskId: string):
   return { kind: "delete-task", listId, taskId };
 }
 
+/** Leave a field out to keep it. An empty `notes` or a null `due` clears it. */
+export type TaskFields = { title?: string; notes?: string; /** YYYY-MM-DD */ due?: string | null };
+
+const toApi = ({ due, ...rest }: TaskFields) => ({
+  ...rest,
+  ...(due !== undefined && { due: due && `${due}T00:00:00.000Z` }),
+});
+
+export async function updateTask(token: string, listId: string, taskId: string, fields: TaskFields): Promise<Undo> {
+  const current = await get<{ title?: string; notes?: string; due?: string }>(token, TASKS, taskPath(listId, taskId));
+  const before: TaskFields = {
+    ...(fields.title !== undefined && { title: current.title ?? "" }),
+    ...(fields.notes !== undefined && { notes: current.notes ?? "" }),
+    ...(fields.due !== undefined && { due: current.due?.slice(0, 10) ?? null }),
+  };
+  await patchTask(token, listId, taskId, toApi(fields));
+  return { kind: "update-task", listId, taskId, before };
+}
+
+const relocate = (token: string, listId: string, taskId: string, destinationTasklist: string, parent?: string) =>
+  call<{ id: string }>(token, TASKS, `${taskPath(listId, taskId)}/move`, {
+    method: "POST",
+    params: { destinationTasklist, parent },
+  });
+
+/** Moves a task to the top of another list. Undo returns it to its old list and parent, but not its old position. */
+export async function moveTask(token: string, listId: string, taskId: string, toListId: string): Promise<Undo> {
+  const { parent } = await get<{ parent?: string }>(token, TASKS, taskPath(listId, taskId));
+  const moved = await relocate(token, listId, taskId, toListId);
+  return { kind: "move-task", listId: toListId, taskId: moved.id, from: { listId, parentId: parent } };
+}
+
 export async function undo(token: string, change: Undo): Promise<void> {
   switch (change.kind) {
     case "archive":
@@ -145,6 +179,12 @@ export async function undo(token: string, change: Undo): Promise<void> {
       break;
     case "delete-task":
       await patchTask(token, change.listId, change.taskId, { deleted: false });
+      break;
+    case "update-task":
+      await patchTask(token, change.listId, change.taskId, toApi(change.before));
+      break;
+    case "move-task":
+      await relocate(token, change.listId, change.taskId, change.from.listId, change.from.parentId);
       break;
   }
 }

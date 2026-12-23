@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { archiveThread, draftReply, moveThread, trashThread, undo } from "../src/lib/changes";
+import { archiveThread, draftReply, moveTask, moveThread, trashThread, undo, updateTask } from "../src/lib/changes";
 import { configProblems, type Config } from "../src/lib/config";
-import { GoogleApiError, readInbox, readTasks } from "../src/lib/google";
+import { GoogleApiError, readInbox, readTasks, readThread } from "../src/lib/google";
 import { beginSignIn, finishSignIn, getAccessToken, ReconnectError, SCOPES } from "../src/lib/oauth";
 import { seal, unseal } from "../src/lib/seal";
 
@@ -190,4 +190,54 @@ test("a follow-up to your own message goes to its recipients", async () => {
 test("a subject cannot smuggle in another header", async () => {
   const { head } = await draftFrom({ From: "a@x.com", Subject: "Hi\r\nBcc: thief@x.com" });
   expect(head).not.toMatch(/^Bcc:/m);
+});
+
+test("undoing an edit restores only what was edited, including an empty date", async () => {
+  const calls = fakeGoogle(({ method }) => (method === "GET" ? { title: "Old", notes: "Keep" } : {}));
+  await undo("token", await updateTask("token", "l", "k", { title: "New", due: "2026-12-28" }));
+  expect(sent(calls).map(([, , body]) => body)).toEqual([
+    { title: "New", due: "2026-12-28T00:00:00.000Z" },
+    { title: "Old", due: null },
+  ]);
+});
+
+test("moving a task to another list can be undone, even if Google gives it a new id", async () => {
+  const calls = fakeGoogle(({ method }) => (method === "GET" ? { parent: "p" } : { id: "k2" }));
+  await undo("token", await moveTask("token", "l1", "k", "l2"));
+  expect(calls.filter((c) => c.method === "POST").map((c) => c.url.pathname + c.url.search)).toEqual([
+    "/tasks/v1/lists/l1/tasks/k/move?destinationTasklist=l2",
+    "/tasks/v1/lists/l2/tasks/k2/move?destinationTasklist=l1&parent=p",
+  ]);
+});
+
+test("a conversation is read as plain text, from HTML only when there is nothing else", async () => {
+  const data = (text: string) => ({ data: Buffer.from(text).toString("base64url") });
+  const html = '<head><title>x</title></head><style>p{}</style><p>Ol&#225; &amp; hi</p><a class="b" href="https://x.com/a">Read</a>';
+  const base = { internalDate: "0", labelIds: [] as string[] };
+  fakeGoogle(() => ({
+    messages: [
+      {
+        ...base,
+        id: "m1",
+        payload: {
+          mimeType: "multipart/mixed",
+          headers: [{ name: "From", value: "a@x.com" }],
+          parts: [
+            {
+              mimeType: "multipart/alternative",
+              parts: [{ mimeType: "text/plain", body: data("Plain") }, { mimeType: "text/html", body: data(html) }],
+            },
+            { mimeType: "text/plain", filename: "notes.txt", body: data("not the message") },
+          ],
+        },
+      },
+      { ...base, id: "m2", payload: { mimeType: "text/html", body: data(html) } },
+      { ...base, id: "m3", labelIds: ["DRAFT"] },
+    ],
+  }));
+  const messages = await readThread("token", "t1");
+  expect(messages.map(({ id, text, attachments }) => ({ id, text, attachments }))).toEqual([
+    { id: "m1", text: "Plain", attachments: ["notes.txt"] },
+    { id: "m2", text: "Olá & hi\nRead (https://x.com/a)", attachments: [] },
+  ]);
 });
