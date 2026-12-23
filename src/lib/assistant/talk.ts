@@ -1,20 +1,20 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { type InboxItem, readInbox, readThread, searchMail } from "../google";
+import { type InboxItem, readThread, searchMail } from "../google";
 import { capital, dayIn, emailItems, sayDay, sayPast, shorten, workPlace, type Item } from "../items";
 import type { Memory, MemoryStore } from "../memory";
 import { splitNames, withoutNames } from "../names";
 import { ReconnectError } from "../oauth";
 import { seal, unseal } from "../seal";
 import { actionSchema, describeAll, GROUP, perform, problemWith, type Action, type Places } from "./actions";
-import { addSetAside, INBOX_PAGE, loadItems } from "./load";
+import { costOf, MODEL } from "./cost";
+import { addSetAside, loadItems, openKnown } from "./load";
 import { briefing, itemLine, SYSTEM } from "./prompt";
 import type { Source, TalkEvent, TalkRequest, Turn } from "./types";
 
 type Message = Anthropic.MessageParam;
 type ToolResult = Anthropic.ToolResultBlockParam;
 
-const MODEL = "claude-opus-5-6";
 const STATE = "getrdone_talk";
 const MAX_STEPS = 12;
 
@@ -24,7 +24,6 @@ type State = {
   items: Item[];
   places: Places;
   account: string;
-  nextPageToken?: string;
   /** What the options on the page do. Emptied once one is taken. */
   offered: { label: string; actions: Action[] }[];
   hasDraft: boolean;
@@ -32,6 +31,8 @@ type State = {
   owed: ToolResult[];
   /** Things that happened while a reply failed, for the assistant to hear about next time. */
   missed: string[];
+  /** Dollars so far. Missing in conversations from before this was counted. */
+  spent?: number;
 };
 
 const replySchema = z.object({
@@ -53,7 +54,6 @@ const replySchema = z.object({
 
 const schemas = {
   open_item: z.object({ ref: z.string() }),
-  older_emails: z.object({}),
   search_mail: z.object({ query: z.string().min(1).max(300).describe("What to look for, as typed into Gmail's search box, such as: from:priya paint") }),
   remember: z.object({ text: z.string().min(1).max(400), because: z.string().max(120).describe("Where this comes from, such as: You told me on December 9"), replaces: z.string().optional() }),
   take_option: z.object({ number: z.number().int().min(1) }),
@@ -67,7 +67,6 @@ const tool = (name: keyof typeof schemas, description: string): Anthropic.Tool =
 
 const TOOLS: Anthropic.ToolUnion[] = [
   tool("open_item", "Read an email conversation in full, or a task with all its notes."),
-  tool("older_emails", "Load the next page of older inbox emails."),
   tool("search_mail", "Find emails anywhere in the mailbox, archived ones too. Returns up to ten."),
   tool("remember", "Write down one lasting thing about the person."),
   tool("take_option", "Carry out an option that is on the page, after the person clearly agreed to it in their own words."),
@@ -93,11 +92,11 @@ export async function talk(
     return emit({ type: "problem", problem: "other", text: "I lost the thread of this conversation. Please start a new one." });
   }
 
-  let opening = "";
+  let opening: ReturnType<typeof briefing> | null = null;
   if (!state) {
     emit({ type: "status", text: "Reading your inbox and tasks" });
     const [loaded, memory] = await Promise.all([
-      loadItems(token),
+      loadItems(token, openKnown(request.known, secret)),
       store.read().catch((error: unknown): Memory | null => {
         if (error instanceof ReconnectError) throw error;
         console.error("Reading memory failed:", error instanceof Error ? error.message : error);
@@ -107,12 +106,12 @@ export async function talk(
     if (memory) addSetAside(loaded, memory);
     const now = new Intl.DateTimeFormat("en-US", { timeZone: request.timeZone, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date());
     opening = briefing({ ...loaded, memory, now, today });
-    const { items, places, account, nextPageToken } = loaded;
-    state = { messages: [], items, places, account, nextPageToken, offered: [], hasDraft: false, owed: [], missed: [] };
+    const { items, places, account } = loaded;
+    state = { messages: [], items, places, account, offered: [], hasDraft: false, owed: [], missed: [] };
   }
   const current = state;
   const before = current.messages.length;
-  const known = { items: current.items.length, nextPageToken: current.nextPageToken };
+  const itemsBefore = current.items.length;
   const happened: string[] = [];
 
   /** Carries out an offered option, one action at a time, and says how each went. */
@@ -151,14 +150,6 @@ export async function talk(
           emit({ type: "status", text: `Opening “${item.title}”` });
           return { text: await openItem(token, item) };
         }
-        case "older_emails": {
-          if (!current.nextPageToken) return { text: "There are no older emails in the inbox." };
-          emit({ type: "status", text: "Looking further back" });
-          const page = await readInbox(token, { pageSize: INBOX_PAGE, pageToken: current.nextPageToken });
-          const more = addEmails(current.items, page.items);
-          current.nextPageToken = page.nextPageToken;
-          return { text: more.map((i) => itemLine(i, today)).join("\n") || "There are no older emails in the inbox." };
-        }
         case "search_mail": {
           const { query } = parsed.data as z.infer<typeof schemas.search_mail>;
           emit({ type: "status", text: "Looking through your mail" });
@@ -194,7 +185,7 @@ export async function talk(
       let item = current.items.find(wanted);
       if (!item) {
         // It arrived or was added after this session began.
-        item = (await loadItems(token)).items.find(wanted);
+        item = (await loadItems(token, openKnown(request.known, secret))).items.find(wanted);
         if (item) {
           item = { ...item, ref: nextRef(current.items, item.kind) };
           current.items.push(item);
@@ -209,7 +200,8 @@ export async function talk(
 
     current.messages.push({
       role: "user",
-      content: [...current.owed, ...(opening ? [{ type: "text" as const, text: opening }] : []), { type: "text", text: said.join("\n\n") }],
+      // The long first part is kept for an hour, so that a pause to think or read doesn't mean paying for it again.
+      content: [...current.owed, ...(opening ? [{ type: "text" as const, text: opening.lists, cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }, { type: "text" as const, text: opening.session }] : []), { type: "text", text: said.join("\n\n") }],
     });
 
     const client = new Anthropic();
@@ -218,6 +210,9 @@ export async function talk(
       if (step === MAX_STEPS) throw new Stopped("I went round in circles there. Could you say that another way?");
       emit({ type: "status", text: "Thinking" });
       const message = await ask(client, current.messages, emit, signal);
+      current.spent = (current.spent ?? 0) + costOf(message.usage);
+      const { input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens } = message.usage;
+      console.log(`Claude: ${input_tokens} new, ${cache_creation_input_tokens ?? 0} kept, ${cache_read_input_tokens ?? 0} remembered, ${output_tokens} written, $${costOf(message.usage).toFixed(3)}`);
       current.messages.push({ role: "assistant", content: message.content });
       if (message.stop_reason === "pause_turn") continue;
 
@@ -256,12 +251,12 @@ export async function talk(
     }
     current.missed = [];
     emit({ type: "turn", turn });
-    emit({ type: "state", state: seal(current, secret, STATE) });
+    emit({ type: "state", state: seal(current, secret, STATE), spent: current.spent ?? 0 });
   } catch (error) {
     // The failed turn is taken back, but whatever was already changed in Google is kept in mind.
-    Object.assign(current, { messages: current.messages.slice(0, before), items: current.items.slice(0, known.items), nextPageToken: known.nextPageToken });
+    Object.assign(current, { messages: current.messages.slice(0, before), items: current.items.slice(0, itemsBefore) });
     current.missed.push(...happened);
-    if (before > 0) emit({ type: "state", state: seal(current, secret, STATE) });
+    if (before > 0) emit({ type: "state", state: seal(current, secret, STATE), spent: current.spent ?? 0 });
     throw error;
   }
 
@@ -330,9 +325,10 @@ async function askOnce(client: Anthropic, messages: Message[], emit: (event: Tal
       {
         model: MODEL,
         max_tokens: 32_000,
-        output_config: { effort: "medium" },
+        // Most of a reply's cost is thinking. Picking what to raise and asking one question needs little of it.
+        output_config: { effort: "low" },
         cache_control: { type: "ephemeral" },
-        system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+        system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral", ttl: "1h" } }],
         tools: TOOLS,
         messages,
       },
@@ -415,18 +411,31 @@ function sourceOf(item: Item, today: string, timeZone: string): Source {
   };
 }
 
-const EMAIL_LIMIT = 8_000;
+const EMAIL_LIMIT = 6_000;
+const LONG_LINK = 120;
+
+/** Leaves out what only makes an email longer: tracking codes in links, and earlier emails quoted again below a reply. */
+export function lean(text: string, isReply: boolean): string {
+  const links = text.replace(/https?:\/\/[^\s<>"')\]]+/g, (url) => {
+    if (url.length <= LONG_LINK) return url;
+    const bare = url.replace(/[?#].*$/, "");
+    return bare.length <= LONG_LINK ? bare : `${new URL(url).origin}/…`;
+  });
+  const own = isReply ? links.replace(/^[ \t]*>.*(\n|$)/gm, "") : links;
+  return (own.trim() ? own : links).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+}
 
 async function openItem(token: string, item: Item): Promise<string> {
   if (item.kind === "task") {
     return `<task>\n${item.title}\nList: ${item.where}\n${item.under ? `Part of: ${item.under}\n` : ""}${item.due ? `Due: ${item.due}\n` : ""}${item.link ? `Link: ${item.link}\n` : ""}Notes: ${item.text || "none"}\n</task>`;
   }
   const messages = await readThread(token, item.id);
-  const recent = messages.slice(-6);
+  const recent = messages.slice(-4);
   return [
     messages.length > recent.length && `(${messages.length - recent.length} earlier messages left out)`,
     ...recent.map((m) => {
-      const text = m.text.length > EMAIL_LIMIT ? `${m.text.slice(0, EMAIL_LIMIT)}\n(cut here, ${m.text.length - EMAIL_LIMIT} more characters)` : m.text;
+      const all = lean(m.text, messages.length > 1);
+      const text = all.length > EMAIL_LIMIT ? `${all.slice(0, EMAIL_LIMIT)}\n(cut here, ${all.length - EMAIL_LIMIT} more characters)` : all;
       return `<email from=${JSON.stringify(m.from)} to=${JSON.stringify(m.to)} sent="${m.sentAt}">\n${text}\n${m.attachments.length ? `Attachments: ${m.attachments.join(", ")}\n` : ""}</email>`;
     }),
   ]

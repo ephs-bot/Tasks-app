@@ -18,7 +18,7 @@ export type Entry =
     };
 type Ask = Pick<TalkRequest, "text" | "option" | "about">;
 
-type Saved = { entries: Entry[]; state?: string; draft: string; undone: string[] };
+type Saved = { entries: Entry[]; state?: string; draft: string; undone: string[]; spent?: number };
 const KEY = "getrdone_session";
 const EMPTY: Saved = { entries: [], draft: "", undone: [] };
 
@@ -26,7 +26,7 @@ const EMPTY: Saved = { entries: [], draft: "", undone: [] };
 export const clearTalk = () => sessionStorage.removeItem(KEY);
 
 /** Holds the conversation, and keeps it across a reload of this tab. */
-export function useTalk() {
+export function useTalk(knownInbox: () => Promise<string | undefined>) {
   const [session, setSession] = useState<Saved>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -75,7 +75,7 @@ export function useTalk() {
       const { state, draft, undone, entries } = latest.current;
       const last = entries.at(-1);
       const hasDraft = !!lastTurn(entries)?.draft;
-      const fresh: Entry = { who: "app", results: [], status: "Thinking" };
+      const fresh: Entry = { who: "app", results: [], status: state ? "Thinking" : "Reading your inbox and tasks" };
       update((s) => ({
         ...s,
         entries: again && last?.who === "app" ? [...s.entries.slice(0, -1), { ...fresh, results: last.results }] : [...s.entries, { who: "me", text: what.text }, fresh],
@@ -92,8 +92,11 @@ export function useTalk() {
         }));
 
       try {
+        const known = !state || what.about ? await knownInbox() : undefined;
+        if (controller.signal.aborted) return;
         const body: TalkRequest = {
           ...what,
+          known,
           state,
           draft: hasDraft ? draft : undefined,
           undone: undone.length ? undone : undefined,
@@ -123,7 +126,7 @@ export function useTalk() {
               patchLast((e) => ({ ...e, turn: event.turn, say: undefined, status: undefined }));
               return update((s) => ({ ...s, draft: event.turn.draft?.text ?? "", undone: [] }));
             case "state":
-              return update((s) => ({ ...s, state: event.state }));
+              return update((s) => ({ ...s, state: event.state, spent: event.spent }));
             case "problem":
               finished = true;
               return fail(event.problem, event.text);
@@ -148,7 +151,7 @@ export function useTalk() {
         }
       }
     },
-    [patchLast, update],
+    [patchLast, update, knownInbox],
   );
 
   const undo = useCallback(
@@ -183,6 +186,8 @@ export function useTalk() {
   return {
     entries: session.entries,
     draft: session.draft,
+    /** What this session has cost, in dollars. */
+    spent: session.spent ?? 0,
     setDraft: useCallback((draft: string) => update((s) => ({ ...s, draft })), [update]),
     /** Adds something to the page without involving the assistant. */
     note: useCallback((me: string, app: string) => update((s) => ({ ...s, entries: [...s.entries, { who: "me", text: me }, { who: "app", results: [{ text: app }] }] })), [update]),

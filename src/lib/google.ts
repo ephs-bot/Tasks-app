@@ -9,15 +9,11 @@ export type InboxItem = {
   unread: boolean;
   url: string;
   inInbox: boolean;
+  /** The message this was read from. While it stays the latest, there is nothing new to ask Gmail for. */
+  messageId?: string;
 };
 
-export type Inbox = {
-  account: string;
-  total: number;
-  unread: number;
-  items: InboxItem[];
-  nextPageToken?: string;
-};
+export type Inbox = { account: string; total: number; items: InboxItem[] };
 
 export type Task = {
   id: string;
@@ -127,7 +123,7 @@ async function summarize(accessToken: string, account: string, threads: { id: st
       receivedAt: new Date(Number(latest.internalDate)).toISOString(),
       snippet: decode(latest.snippet ?? ""),
       unread: messages.some((m) => m.labelIds?.includes("UNREAD")),
-      url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#all/${id}`,
+      url: threadUrl(account, id),
       inInbox: messages.some((m) => m.labelIds?.includes("INBOX")),
     };
   });
@@ -140,29 +136,64 @@ export async function searchMail(accessToken: string, account: string, query: st
   return summarize(accessToken, account, threads);
 }
 
-/** One page of inbox conversations, newest first. */
-export async function readInbox(
-  accessToken: string,
-  { pageSize = 25, pageToken }: { pageSize?: number; pageToken?: string } = {},
-): Promise<Inbox> {
-  const [profile, label, page] = await Promise.all([
+const INBOX_LIMIT = 1000;
+/** Gmail allows each person 6,000 units a minute, and reading one message takes 20. */
+const NEW_AT_ONCE = 250;
+
+const isTooFast = (error: unknown) => error instanceof GoogleApiError && (error.status === 429 || /rateLimitExceeded/i.test(error.reason ?? ""));
+
+/**
+ * Every conversation in the inbox, newest first. Only those missing from `known`, or with a newer message, are read.
+ * When Gmail asks to slow down, the ones that didn't fit are left out, and the next call picks them up.
+ */
+export async function readInbox(accessToken: string, known: InboxItem[] = []): Promise<Inbox> {
+  const latest = new Map<string, string>();
+  const list = async () => {
+    let pageToken: string | undefined;
+    do {
+      const page = await get<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>(accessToken, GMAIL, "messages", { labelIds: "INBOX", maxResults: "500", pageToken });
+      for (const { id, threadId } of page.messages ?? []) if (!latest.has(threadId)) latest.set(threadId, id);
+      pageToken = page.nextPageToken;
+    } while (pageToken && latest.size < INBOX_LIMIT);
+  };
+  const [profile, label] = await Promise.all([
     get<{ emailAddress: string }>(accessToken, GMAIL, "profile"),
-    get<{ threadsTotal?: number; threadsUnread?: number }>(accessToken, GMAIL, "labels/INBOX"),
-    get<{ threads?: { id: string }[]; nextPageToken?: string }>(accessToken, GMAIL, "threads", {
-      labelIds: "INBOX",
-      maxResults: String(pageSize),
-      pageToken,
-    }),
+    get<{ threadsTotal?: number }>(accessToken, GMAIL, "labels/INBOX"),
+    list(),
   ]);
 
-  return {
-    account: profile.emailAddress,
-    total: label.threadsTotal ?? 0,
-    unread: label.threadsUnread ?? 0,
-    items: await summarize(accessToken, profile.emailAddress, page.threads ?? []),
-    nextPageToken: page.nextPageToken,
-  };
+  const items = new Map(known.filter((item) => item.messageId && latest.get(item.id) === item.messageId).map((item) => [item.id, item]));
+  const missing = [...latest].filter(([threadId]) => !items.has(threadId)).slice(0, NEW_AT_ONCE);
+  let tooFast = false;
+  await mapLimited(
+    missing,
+    async ([threadId, id]) => {
+      if (tooFast) return;
+      try {
+        const message = await get<GmailMessage>(accessToken, GMAIL, `messages/${id}`, { format: "metadata", metadataHeaders: ["Subject", "From"] });
+        items.set(threadId, {
+          id: threadId,
+          messageId: id,
+          subject: header(message, "subject") || "(no subject)",
+          from: header(message, "from") ?? "",
+          receivedAt: new Date(Number(message.internalDate)).toISOString(),
+          snippet: decode(message.snippet ?? ""),
+          unread: !!message.labelIds?.includes("UNREAD"),
+          url: threadUrl(profile.emailAddress, threadId),
+          inInbox: true,
+        });
+      } catch (error) {
+        if (isTooFast(error)) tooFast = true;
+        // It was moved or deleted since the list was made.
+        else if (!(error instanceof GoogleApiError && error.status === 404)) throw error;
+      }
+    },
+    12,
+  );
+  return { account: profile.emailAddress, total: label.threadsTotal ?? latest.size, items: [...latest.keys()].flatMap((id) => items.get(id) ?? []) };
 }
+
+const threadUrl = (account: string, id: string) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#all/${id}`;
 
 type Part = { mimeType?: string; filename?: string; body?: { data?: string }; parts?: Part[] };
 

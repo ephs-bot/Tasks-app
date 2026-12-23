@@ -53,7 +53,7 @@ export function Everything({ data, onOpen, onRead }: { data: Data; onOpen: (item
             ))}
             {group.name === "Inbox" && !find && data.inboxTotal > emails && (
               <p className="small soft">
-                These are the newest {emails} of {data.inboxTotal}. Ask me to look further back, or{" "}
+                {emails} of {data.inboxTotal} have been read so far. Come back in a minute for the rest, or{" "}
                 <a href="https://mail.google.com/mail/#inbox" target="_blank" rel="noreferrer">
                   open Gmail
                 </a>

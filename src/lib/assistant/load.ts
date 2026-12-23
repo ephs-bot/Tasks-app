@@ -1,23 +1,27 @@
 import { readLabels } from "../changes";
-import { readInbox, readTasks } from "../google";
+import { type InboxItem, readInbox, readTasks } from "../google";
 import { emailItems, taskItems, type Item } from "../items";
 import type { Memory } from "../memory";
+import { seal, unseal } from "../seal";
 import type { Places } from "./actions";
 
-export const INBOX_PAGE = 50;
+export type Loaded = { account: string; items: Item[]; places: Places; inboxTotal: number; /** For the next load, so that it only asks Gmail for what is new. */ known: InboxItem[] };
 
-export type Loaded = { account: string; items: Item[]; places: Places; inboxTotal: number; nextPageToken?: string };
-
-export async function loadItems(token: string): Promise<Loaded> {
-  const [inbox, lists, labels] = await Promise.all([readInbox(token, { pageSize: INBOX_PAGE }), readTasks(token), readLabels(token)]);
+/** Every email in the inbox and every open task. */
+export async function loadItems(token: string, known: InboxItem[] = []): Promise<Loaded> {
+  const [inbox, lists, labels] = await Promise.all([readInbox(token, known), readTasks(token), readLabels(token)]);
   return {
     account: inbox.account,
     items: [...emailItems(inbox.items), ...taskItems(lists)],
     places: { lists: lists.map(({ id, title }) => ({ id, title })), labels },
     inboxTotal: inbox.total,
-    nextPageToken: inbox.nextPageToken,
+    known: inbox.items,
   };
 }
+
+const KNOWN = "getrdone_known";
+export const sealKnown = (known: InboxItem[], secret: string) => seal(known, secret, KNOWN);
+export const openKnown = (sealed: string | undefined, secret: string) => unseal<InboxItem[]>(sealed, secret, KNOWN) ?? [];
 
 export const gmailUrl = (account: string, threadId: string) =>
   `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#all/${encodeURIComponent(threadId)}`;

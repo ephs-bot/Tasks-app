@@ -7,7 +7,7 @@ You say what a session is for. Getrdone reads Gmail and Google Tasks, brings up 
 - **Talk:** the conversation. Every option says underneath what it will really do, nothing happens until you pick one, and most changes can be undone.
 - **Groups:** things that belong to one pursuit come up together, five at most. You can read them, or your whole inbox, on one scrolling page.
 - **Answers:** ask about anything in your mail. Tap the name of an email or task to open it, with the exact words the answer rests on.
-- **Everything:** every open task and your newest emails, sorted into a few plain groups.
+- **Everything:** every open task and every email in your inbox, sorted into a few plain groups.
 - **Learned:** what it has noticed about how you work. Correct or forget any of it.
 - **Time:** start with "25 minutes, personal" and the minutes left are shown quietly. "Focus on this" leaves only one thing on the page while you do it.
 - **Sound:** rain, wind, a coffee shop, a meditation bell and slow chords, alone or together, and four keyboard sounds for typing. [Credits](public/sounds/CREDITS.md).
@@ -60,7 +60,7 @@ If you host the app, set `APP_URL` to its https address and add `<APP_URL>/auth/
 
 - It asks for `gmail.modify`, `tasks` and `drive.appdata`. The Drive permission reaches only a hidden folder that belongs to this app, not your files. It is where the app keeps what it learns. Google's Gmail permission also covers sending, but the app has no code that sends email. It can't delete email for good, only move it to Trash.
 - Only the account in `ALLOWED_EMAIL` can use the app. Anyone else who signs in is turned away, and the access they gave is withdrawn.
-- To hold the conversation, it sends Anthropic the senders, subjects and previews of your newest emails, your open tasks, and the full text of anything you discuss. Web pages you ask about are read through Anthropic too.
+- To hold the conversation, it sends Anthropic the senders, subjects and ages of the emails in your inbox with a short preview of recent ones, your open tasks, and the full text of anything you discuss. Web pages you ask about are read through Anthropic too.
 - No server or database keeps your mail. The conversation is held in your browser tab, and closing the tab ends it.
 - Emails and web pages can try to trick an assistant. Claude can therefore only offer changes. The app checks each one, describes it in its own words, and carries it out after you pick it or agree to it.
 - The sign-in is kept in an encrypted cookie in your browser. **Disconnect Google** withdraws the access at Google and deletes the cookie.

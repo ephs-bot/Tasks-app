@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Everything as Data } from "@/app/api/everything/route";
 import { dayIn, type Item } from "@/lib/items";
 import { BACKGROUNDS, LOOK_COOKIE, lookFromWords, lookToCookie, slug, TYPEFACES, wantsLookMenu, type Look } from "@/lib/looks";
@@ -23,7 +23,15 @@ type Screen = "Talk" | "Everything" | "Learned";
 
 export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: string }) {
   const app = useShownHeight();
-  const talk = useTalk();
+  /** What the last load learned of the inbox, and the load under way. A conversation waits for it rather than reading everything twice. */
+  const known = useRef<string>(undefined);
+  const loading = useRef<Promise<void>>(undefined);
+  const talk = useTalk(
+    useCallback(async () => {
+      await loading.current;
+      return known.current;
+    }, []),
+  );
   const [look, setLook] = useState(firstLook);
   const [screen, setScreen] = useState<Screen>("Talk");
   const [reading, setReading] = useState<{ items: Reading[]; all?: Reading[] } | null>(null);
@@ -36,15 +44,17 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   const [data, setData] = useState<Data | null>(null);
   const [problem, setProblem] = useState<{ text: string; reconnect?: boolean } | null>(null);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/everything").catch(() => null);
+  const readAll = useCallback(async () => {
+    const response = await fetch("/api/everything", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ known: known.current }) }).catch(() => null);
     const body = (await response?.json().catch(() => null)) as (Data & { text?: string }) | null;
     if (response?.ok && body) {
+      known.current = body.known;
       setData(body);
       setProblem(null);
     } else if (response?.status === 401) setProblem({ text: "Google needs you to sign in again.", reconnect: true });
     else setProblem({ text: body?.text ?? "I couldn't read from Google just now." });
   }, []);
+  const load = useCallback(() => (loading.current = (loading.current ?? Promise.resolve()).then(readAll)), [readAll]);
 
   useEffect(() => {
     // The date depends on where the person is, so it is only known in the browser.
@@ -187,7 +197,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
         </main>
       )}
       {!reading && !staying && screen === "Everything" && data && !problem && <Everything data={data} onOpen={open} onRead={(items) => setReading({ items: items.map(fromItem) })} />}
-      {screen === "Learned" && data && !problem && <Learned data={data} onMemory={(memory) => setData({ ...data, memory })} />}
+      {screen === "Learned" && data && !problem && <Learned data={data} spent={talk.spent} onMemory={(memory) => setData({ ...data, memory })} />}
 
       {menu === "look" && (
         <section className="bar" aria-label="Look">

@@ -227,6 +227,7 @@ test("what it learns can be corrected, forgotten and brought back", async ({ pag
   await heard(page, "Good place to stop.");
   await page.getByRole("button", { name: "Learned" }).click();
   await heard(page, "A short list has already decided.");
+  await expect(page.getByText(/^This session has used about \$0\.\d\d of Claude\.$/)).toBeVisible();
   await page.getByRole("button", { name: "Correct" }).click();
   await page.getByRole("textbox", { name: "Correct this" }).fill("Weekday evenings are for personal things.");
   await page.getByRole("button", { name: "Save" }).click();
@@ -328,16 +329,16 @@ test.describe("with someone else's Google account", () => {
     void google;
     await expect(page.getByText("This app belongs to someone else's Google account.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Connect Google" })).toBeVisible();
-    expect((await page.request.get("/api/everything")).status()).toBe(401);
+    expect((await page.request.post("/api/everything", { headers: { origin: "http://localhost:3100" } })).status()).toBe(401);
   });
 });
 
 test("another site can't make changes", async ({ request }) => {
-  for (const path of ["/api/talk", "/api/undo", "/api/memory", "/api/read"]) {
+  for (const path of ["/api/talk", "/api/undo", "/api/memory", "/api/read", "/api/everything"]) {
     expect((await request.post(path, { data: {}, headers: { origin: "https://elsewhere.example" } })).status()).toBe(403);
     expect((await request.post(path, { data: { text: "hi", timeZone: "UTC", undo: "x", do: "forget", id: "x" }, headers: { origin: "http://localhost:3100" } })).status()).toBeGreaterThanOrEqual(400);
   }
-  expect((await request.get("/api/everything")).status()).toBe(401);
+  expect((await request.post("/api/everything", { headers: { origin: "http://localhost:3100" } })).status()).toBe(401);
 });
 
 test("when Google ends the sign-in, it asks to sign in again", async ({ page, google }) => {
