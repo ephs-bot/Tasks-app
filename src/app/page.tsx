@@ -2,21 +2,13 @@ import { readLabels, type Label } from "@/lib/changes";
 import { configProblems, getConfig } from "@/lib/config";
 import { GoogleApiError, readInbox, readTasks, type Inbox, type TaskList } from "@/lib/google";
 import { getAccessToken, ReconnectError } from "@/lib/oauth";
+import { describeProblem } from "@/lib/problems";
 import { getNotice, getRefreshToken } from "@/lib/session";
 import { add, archive, complete, draft, move, remove, trash, undoLast } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 // A plain page for trying the connection. The real screens replace it.
-
-const PROBLEMS: Record<string, string> = {
-  expired: "That sign-in took too long or was already used. Please try again.",
-  declined: "Google access was not granted, so nothing was connected.",
-  scopes: "Getrdone needs Gmail, Google Tasks and its own folder in Google Drive. Please try again and leave all three ticked.",
-  failed: "Google sign-in did not finish. Check the client ID and secret, then try again.",
-  revoke:
-    "Disconnected here, but Google did not confirm it. You can remove Getrdone at myaccount.google.com/connections.",
-};
 
 type Result = { inbox: Inbox; labels: Label[]; lists: TaskList[] } | { reconnect: true } | { error: string };
 
@@ -63,7 +55,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     );
   }
 
-  const { problem } = await searchParams;
+  const problem = describeProblem((await searchParams).problem);
   const refreshToken = await getRefreshToken(getConfig());
   const notice = refreshToken ? await getNotice(getConfig()) : null;
   const result = refreshToken ? await load(refreshToken) : null;
@@ -71,7 +63,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   return (
     <main>
       <h1>Getrdone</h1>
-      {problem && Object.hasOwn(PROBLEMS, problem) && <p role="alert">{PROBLEMS[problem]}</p>}
+      {problem && <p role="alert">{problem}</p>}
 
       {!result && (
         <>
