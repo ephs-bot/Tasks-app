@@ -1,11 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { readInbox, readThread } from "../google";
+import { type InboxItem, readInbox, readThread, searchMail } from "../google";
 import { capital, dayIn, emailItems, sayDay, sayPast, shorten, workPlace, type Item } from "../items";
 import type { Memory, MemoryStore } from "../memory";
 import { ReconnectError } from "../oauth";
 import { seal, unseal } from "../seal";
-import { actionSchema, describeAll, perform, problemWith, type Action, type Places } from "./actions";
+import { actionSchema, describeAll, GROUP, perform, problemWith, type Action, type Places } from "./actions";
 import { addSetAside, INBOX_PAGE, loadItems } from "./load";
 import { briefing, itemLine, SYSTEM } from "./prompt";
 import type { Source, TalkEvent, TalkRequest, Turn } from "./types";
@@ -35,11 +35,16 @@ type State = {
 
 const replySchema = z.object({
   say: z.string().min(1).describe("What you want to say, in a sentence or a few"),
-  sources: z.array(z.string()).max(40).optional().describe("Refs of the emails and tasks you are talking about, shown beside your words"),
-  draft: z.object({ ref: z.string(), text: z.string().min(1) }).optional().describe("An email reply for the person to edit on the page. Offer save_draft with it."),
+  sources: z.array(z.string()).max(GROUP).optional().describe("Refs of the emails and tasks you are talking about, shown beside your words"),
+  quotes: z
+    .array(z.object({ ref: z.string(), text: z.string().min(1).max(400) }))
+    .max(GROUP)
+    .optional()
+    .describe("When you answer a question from an email or task: the exact words the answer rests on, copied from one you opened and listed in sources"),
+  draft: z.object({ ref: z.string(), text: z.string().min(1) }).optional().describe("An email reply for the person to edit on the page. Only after they asked you to write one. Offer save_draft with it."),
   ask: z.string().optional().describe("The one question that would settle it"),
   options: z
-    .array(z.object({ label: z.string().min(1).describe("A few words in the person's voice"), actions: z.array(actionSchema).max(60).optional() }))
+    .array(z.object({ label: z.string().min(1).describe("A few words in the person's voice"), actions: z.array(actionSchema).max(12).optional() }))
     .max(5)
     .optional(),
   place: z.string().optional().describe("One sentence to the person that opens their next session, without relative dates, such as: You stopped at the passport form, with the photos already done."),
@@ -48,6 +53,7 @@ const replySchema = z.object({
 const schemas = {
   open_item: z.object({ ref: z.string() }),
   older_emails: z.object({}),
+  search_mail: z.object({ query: z.string().min(1).max(300).describe("What to look for, as typed into Gmail's search box, such as: from:priya paint") }),
   remember: z.object({ text: z.string().min(1).max(400), because: z.string().max(120).describe("Where this comes from, such as: You told me on December 9"), replaces: z.string().optional() }),
   take_option: z.object({ number: z.number().int().min(1) }),
   reply: replySchema,
@@ -61,6 +67,7 @@ const tool = (name: keyof typeof schemas, description: string): Anthropic.Tool =
 const TOOLS: Anthropic.ToolUnion[] = [
   tool("open_item", "Read an email conversation in full, or a task with all its notes."),
   tool("older_emails", "Load the next page of older inbox emails."),
+  tool("search_mail", "Find emails anywhere in the mailbox, archived ones too. Returns up to ten."),
   tool("remember", "Write down one lasting thing about the person."),
   tool("take_option", "Carry out an option that is on the page, after the person clearly agreed to it in their own words."),
   tool("reply", "Say something to the person. Ends your turn."),
@@ -146,10 +153,15 @@ export async function talk(
           if (!current.nextPageToken) return { text: "There are no older emails in the inbox." };
           emit({ type: "status", text: "Looking further back" });
           const page = await readInbox(token, { pageSize: INBOX_PAGE, pageToken: current.nextPageToken });
-          const more = emailItems(page.items, current.items.filter((i) => i.kind === "email").length + 1);
-          current.items.push(...more);
+          const more = addEmails(current.items, page.items);
           current.nextPageToken = page.nextPageToken;
           return { text: more.map((i) => itemLine(i, today)).join("\n") || "There are no older emails in the inbox." };
+        }
+        case "search_mail": {
+          const { query } = parsed.data as z.infer<typeof schemas.search_mail>;
+          emit({ type: "status", text: "Looking through your mail" });
+          const found = addEmails(current.items, await searchMail(token, current.account, query));
+          return { text: found.map((i) => itemLine(i, today)).join("\n") || "Nothing in the mailbox matches that." };
         }
         case "remember": {
           const { text, because, replaces } = parsed.data as z.infer<typeof schemas.remember>;
@@ -256,6 +268,29 @@ export async function talk(
   }
 }
 
+/** Adds emails the conversation hasn't met yet, and returns all of them under their short names. */
+function addEmails(items: Item[], found: InboxItem[]): Item[] {
+  const known = (id: string) => items.find((i) => i.kind === "email" && i.id === id);
+  items.push(...emailItems(found.filter((f) => !known(f.id)), items.filter((i) => i.kind === "email").length + 1));
+  return found.map((f) => known(f.id)!);
+}
+
+/** Everything the assistant has read of one item, for checking a quote against. */
+function readOf(ref: string, state: State): string {
+  const item = state.items.find((i) => i.ref === ref);
+  const opened = new Set<string>();
+  const texts = [item?.title ?? "", item?.text ?? ""];
+  for (const { content } of state.messages) {
+    if (typeof content === "string") continue;
+    for (const block of content) {
+      if (block.type === "tool_use" && block.name === "open_item" && (block.input as { ref?: unknown }).ref === ref) opened.add(block.id);
+      if (block.type === "tool_result" && opened.has(block.tool_use_id) && typeof block.content === "string") texts.push(block.content);
+    }
+  }
+  return texts.map(plain).join("\n");
+}
+const plain = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
 const nextRef = (items: Item[], kind: Item["kind"]) => `${kind[0]}${items.filter((i) => i.kind === kind).length + 1}`;
 
 /** One request to Claude, streaming what it says as it writes it. */
@@ -299,7 +334,12 @@ function check(reply: z.infer<typeof replySchema>, state: State): string[] {
   const known = (ref: string) => state.items.some((i) => i.ref === ref);
   const problems = (reply.sources ?? []).filter((ref) => !known(ref)).map((ref) => `sources: ${ref} doesn't exist`);
   if (reply.draft && state.items.find((i) => i.ref === reply.draft!.ref)?.kind !== "email") problems.push("draft.ref must be an email");
+  for (const { ref, text } of reply.quotes ?? []) {
+    if (!reply.sources?.includes(ref)) problems.push(`quotes: ${ref} must be listed in sources`);
+    else if (!readOf(ref, state).includes(plain(text))) problems.push(`quotes: those aren't the exact words of ${ref}. Open it and copy them, or leave the quote out`);
+  }
   for (const option of reply.options ?? []) {
+    if (new Set((option.actions ?? []).flatMap((a) => ("ref" in a ? [a.ref] : []))).size > GROUP) problems.push(`Option “${option.label}”: touches more than ${GROUP} emails or tasks. Take fewer at a time`);
     for (const action of option.actions ?? []) {
       const problem = problemWith(action, state.items, state.places, !!reply.draft);
       if (problem) problems.push(`Option “${option.label}”: ${problem}`);
@@ -314,7 +354,7 @@ function show(reply: z.infer<typeof replySchema>, state: State, today: string, t
   return {
     say: reply.say,
     ask: reply.ask || undefined,
-    sources: (reply.sources ?? []).map((ref) => sourceOf(find(ref), today, timeZone)),
+    sources: (reply.sources ?? []).map((ref) => ({ ...sourceOf(find(ref), today, timeZone), quote: reply.quotes?.find((q) => q.ref === ref)?.text })),
     draft: reply.draft && { to: find(reply.draft.ref).where, text: reply.draft.text },
     options: (reply.options ?? []).map(({ label, actions = [] }) => ({ label, effect: describeAll(actions, state.items, today, reply.sources?.length === 1 ? reply.sources[0] : undefined) })),
     noted,
@@ -327,6 +367,7 @@ function sourceOf(item: Item, today: string, timeZone: string): Source {
   const link = web(item.link);
   const own = web(item.url);
   return {
+    item: { kind: item.kind, id: item.id },
     kind: item.kind === "email" ? `Email from ${item.where}` : `Google Task, ${item.where}`,
     when: item.due ? `For ${sayDay(item.due, today)}` : item.kind === "email" ? capital(day) : `Last touched ${day}`,
     title: item.title,

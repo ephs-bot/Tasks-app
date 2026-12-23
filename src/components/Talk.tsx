@@ -5,19 +5,19 @@ import type { Source } from "@/lib/assistant/types";
 import { lastTurn, type Entry, type useTalk } from "./useTalk";
 import { WriteLine } from "./WriteLine";
 
-type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => void; onSay: (text: string) => void; onPick: (number: number) => void };
+type Props = { talk: ReturnType<typeof useTalk>; date: string; onType: () => void; onSay: (text: string) => void; onPick: (number: number) => void; onRead: (sources: Source[]) => void };
 
-export function Talk({ talk, date, onType, onSay, onPick }: Props) {
+export function Talk({ talk, date, onType, onSay, onPick, onRead }: Props) {
   const { entries, draft, setDraft, busy } = talk;
   const scroller = useRef<HTMLElement>(null);
   const current = lastTurn(entries);
   const lastEntry = entries.at(-1);
   const settled = lastEntry?.who === "app" && !!lastEntry.turn;
 
-  // New words come into view from their first line, not their last.
+  // New words come into view from what the person said, not from the end of the reply.
   useEffect(() => {
     const main = scroller.current;
-    const newest = [...(main?.querySelectorAll(".turn") ?? [])].at(-1);
+    const newest = [...(main?.querySelectorAll(".turn") ?? [])].at(-2);
     if (!main || !newest) return;
     main.scrollTop = main.scrollHeight;
     const above = main.getBoundingClientRect().top + 44 - newest.getBoundingClientRect().top;
@@ -104,7 +104,7 @@ export function Talk({ talk, date, onType, onSay, onPick }: Props) {
                   </div>
                 )}
               </div>
-              {turn && <Margin sources={turn.sources.filter((source) => !shownLater(entries, index, source))} />}
+              {turn && <Margin sources={turn.sources.filter((source) => !shownLater(entries, index, source))} onRead={onRead} />}
             </div>
           );
         })}
@@ -118,10 +118,15 @@ const live = (turn: ReturnType<typeof lastTurn>) => !!turn?.options.length;
 
 /** An item stays beside the newest words about it only. */
 const shownLater = (entries: Entry[], index: number, source: Source) =>
-  entries.slice(index + 1).some((e) => e.who === "app" && e.turn?.sources.some((s) => s.kind === source.kind && s.title === source.title));
+  entries.slice(index + 1).some((e) => e.who === "app" && e.turn?.sources.some((s) => s.item.kind === source.item.kind && s.item.id === source.item.id));
 
-function Margin({ sources }: { sources: Source[] }) {
+function Margin({ sources, onRead }: { sources: Source[]; onRead: (sources: Source[]) => void }) {
   if (!sources.length) return null;
+  const read = sources.length > 1 && (
+    <button className="mine" onClick={() => onRead(sources)}>
+      Read these on one page
+    </button>
+  );
   if (sources.length > 3) {
     return (
       <aside className="margin">
@@ -131,10 +136,12 @@ function Margin({ sources }: { sources: Source[] }) {
             {sources.map((source, k) => (
               <li key={k}>
                 {source.title} <span className="soft">{source.kind.replace(/^Email from |^Google Task, /, "")}</span>
+                {source.quote && <q>{source.quote}</q>}
               </li>
             ))}
           </ul>
         </div>
+        {read}
       </aside>
     );
   }
@@ -145,7 +152,7 @@ function Margin({ sources }: { sources: Source[] }) {
           <p className="soft">{source.kind}</p>
           <p className="soft">{source.when}</p>
           <h2>{source.title}</h2>
-          {source.body && <p>{source.body}</p>}
+          {source.quote ? <q>{source.quote}</q> : source.body && <p>{source.body}</p>}
           {source.links.map((link) => (
             <a key={link.url} href={link.url} target="_blank" rel="noreferrer">
               {link.name}
@@ -153,6 +160,7 @@ function Margin({ sources }: { sources: Source[] }) {
           ))}
         </div>
       ))}
+      {read}
     </aside>
   );
 }

@@ -43,6 +43,7 @@ test("days read the way people say them", () => {
 test("only actions that make sense can be offered", () => {
   const problem = (action: Action, hasDraft = false) => problemWith(action, items, places, hasDraft);
   expect(problem({ do: "archive", ref: "e1" })).toBeNull();
+  expect(problemWith({ do: "archive", ref: "e1" }, [{ ...items[0], archived: true }], places, false)).toMatch(/already/);
   expect(problem({ do: "archive", ref: "t1" })).toMatch(/email/);
   expect(problem({ do: "complete", ref: "e9" })).toMatch(/doesn't exist/);
   expect(problem({ do: "delete", ref: "t5" })).toMatch(/assigned/);

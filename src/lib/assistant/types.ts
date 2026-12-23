@@ -1,6 +1,15 @@
 /** What the browser and the server say to each other during a conversation. Safe to import from either side. */
 
-export type Source = { kind: string; when: string; title: string; body: string; links: { name: string; url: string }[] };
+export type Source = {
+  item: { kind: "email" | "task"; id: string };
+  kind: string;
+  when: string;
+  title: string;
+  body: string;
+  /** The exact words an answer rests on, checked by the app against the original. */
+  quote?: string;
+  links: { name: string; url: string }[];
+};
 export type Turn = {
   say: string;
   ask?: string;

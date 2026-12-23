@@ -7,6 +7,7 @@ import { BACKGROUNDS, LOOK_COOKIE, lookFromWords, lookToCookie, slug, TYPEFACES,
 import { play, SOUNDS, type Sound } from "@/lib/sound";
 import { Everything } from "./Everything";
 import { Learned } from "./Learned";
+import { fromItem, fromSource, Reader, type Reading } from "./Reader";
 import { Scene } from "./Scene";
 import { Talk } from "./Talk";
 import { lastTurn, useTalk } from "./useTalk";
@@ -19,6 +20,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   const talk = useTalk();
   const [look, setLook] = useState(firstLook);
   const [screen, setScreen] = useState<Screen>("Talk");
+  const [reading, setReading] = useState<Reading[] | null>(null);
   const [menu, setMenu] = useState<"look" | "sound" | null>(null);
   const [sound, setSound] = useState<Sound>("Quiet");
   const [typing, setTyping] = useState(false);
@@ -51,6 +53,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
 
   const go = (next: Screen) => {
     setScreen(next);
+    setReading(null);
     if (next !== "Talk") void load();
   };
 
@@ -74,8 +77,9 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
     void talk.ask({ text });
   };
 
-  const open = (item: Item) => {
+  const open = (item: Pick<Item, "kind" | "id" | "title">) => {
     setScreen("Talk");
+    setReading(null);
     void talk.ask({ text: `Let's talk about “${item.title}”`, about: { kind: item.kind, id: item.id } });
   };
 
@@ -101,10 +105,12 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   );
 
   return (
-    <div className={`app bg-${slug(look.background)} f-${slug(look.typeface)} ${screen !== "Talk" ? "over" : talk.entries.length ? "busy" : ""}`} onMouseMove={() => typing && setTyping(false)}>
+    <div className={`app bg-${slug(look.background)} f-${slug(look.typeface)} ${screen !== "Talk" || reading ? "over" : talk.entries.length ? "busy" : ""}`} onMouseMove={() => typing && setTyping(false)}>
       <Scene background={look.background} />
 
-      {screen === "Talk" && talk.entries.length > 0 && <Talk talk={talk} date={date} onType={() => setTyping(true)} onSay={say} onPick={pick} />}
+      {reading && <Reader items={reading} busy={talk.busy} onTalk={open} onClose={() => setReading(null)} />}
+
+      {!reading && screen === "Talk" && talk.entries.length > 0 && <Talk talk={talk} date={date} onType={() => setTyping(true)} onSay={say} onPick={pick} onRead={(sources) => setReading(sources.map(fromSource))} />}
 
       {screen === "Talk" && talk.entries.length === 0 && (
         <main>
@@ -129,7 +135,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
         </main>
       )}
 
-      {screen !== "Talk" && (!data || problem) && (
+      {!reading && screen !== "Talk" && (!data || problem) && (
         <main>
           <div className="page">
             <h1>{screen}</h1>
@@ -137,7 +143,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
           </div>
         </main>
       )}
-      {screen === "Everything" && data && !problem && <Everything data={data} onOpen={open} />}
+      {!reading && screen === "Everything" && data && !problem && <Everything data={data} onOpen={open} onRead={(items) => setReading(items.map(fromItem))} />}
       {screen === "Learned" && data && !problem && <Learned data={data} onMemory={(memory) => setData({ ...data, memory })} />}
 
       {menu === "look" && (

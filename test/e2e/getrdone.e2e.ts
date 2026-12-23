@@ -52,6 +52,9 @@ test("a session: goal, draft, archive, task steps and undo", async ({ page, goog
   expect(labels(google(), "m-paint")).toContain("INBOX");
 
   await say(page, "1");
+  await heard(page, "Priya only needs the one word.");
+  await expect(page.getByRole("textbox", { name: /Reply to/ })).toHaveCount(0);
+  await pick(page, "Draft it for me");
   await heard(page, "Here is a reply in your words.");
   const draft = page.getByRole("textbox", { name: /Reply to Priya/ });
   await draft.fill("Hi Priya, Fog please. Thanks, E");
@@ -93,10 +96,47 @@ test("a group is archived after agreeing in words", async ({ page, google }) => 
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(4);
 });
 
+test("a group stays small and can be read on one page", async ({ page, google }) => {
+  await say(page, "The hallway together");
+  await heard(page, "Two things belong to the hallway.");
+  await expect(page.getByText("All six.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Read these on one page" }).click();
+  await heard(page, "2 to read");
+  await expect(page.locator("article")).toHaveCount(2);
+  await heard(page, "Harbor Grey or Fog for the hallway?");
+  await heard(page, "Move the hallway shelf before painting");
+  await nothingSpills(page);
+  await page.getByRole("button", { name: "Back" }).click();
+  await heard(page, "Two things belong to the hallway.");
+  expect(google().threads.every((t) => t.id === "m-plumber" || t.labels.includes("INBOX"))).toBe(true);
+});
+
+test("the whole inbox reads as one scroll", async ({ page, google }) => {
+  void google;
+  await page.getByRole("button", { name: "Everything" }).click();
+  await page.getByRole("button", { name: "Read these on one page" }).click();
+  await expect(page.locator("article").first()).toContainText("The painter can start on January 5");
+  await page.locator("article").last().scrollIntoViewIfNeeded();
+  await heard(page, "That's all of them.");
+  await expect(page.locator("article")).toHaveCount(6);
+  await expect(page.getByText("Opening…")).toHaveCount(0);
+  await page.locator("article").first().getByRole("button", { name: "Talk about this" }).click();
+  await heard(page, "Something that slipped.");
+});
+
+test("an answer shows the words it rests on", async ({ page, google }) => {
+  void google;
+  await say(page, "When is the boiler due?");
+  await heard(page, "In March 2027.");
+  await expect(page.locator("q")).toHaveText("The next service is due in March 2027.");
+  await expect(page.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", /m-plumber/);
+  await nothingSpills(page);
+});
+
 test("agreeing to nothing changes nothing", async ({ page, google }) => {
   await say(page, "Yes, archive everything");
   await heard(page, "All four are out of the way.");
-  expect(google().threads.every((t) => t.labels.includes("INBOX"))).toBe(true);
+  expect(google().threads.every((t) => t.id === "m-plumber" || t.labels.includes("INBOX"))).toBe(true);
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
 });
 
@@ -165,7 +205,7 @@ test("something set aside is listed and can be dropped", async ({ page, google }
 test("Everything filters, finds and opens items", async ({ page, google }) => {
   void google;
   await page.getByRole("button", { name: "Everything" }).click();
-  await expect(page.locator(".row")).toHaveCount(10);
+  await expect(page.locator(".row")).toHaveCount(11);
   await expect(page.getByRole("heading", { name: "When you're at work" })).toBeVisible();
   await page.getByRole("button", { name: "Reading", exact: true }).click();
   await expect(page.locator(".row")).toHaveCount(1);
@@ -242,7 +282,7 @@ test.describe("with someone else's Google account", () => {
 });
 
 test("another site can't make changes", async ({ request }) => {
-  for (const path of ["/api/talk", "/api/undo", "/api/memory"]) {
+  for (const path of ["/api/talk", "/api/undo", "/api/memory", "/api/read"]) {
     expect((await request.post(path, { data: {}, headers: { origin: "https://elsewhere.example" } })).status()).toBe(403);
     expect((await request.post(path, { data: { text: "hi", timeZone: "UTC", undo: "x", do: "forget", id: "x" }, headers: { origin: "http://localhost:3100" } })).status()).toBeGreaterThanOrEqual(400);
   }

@@ -31,7 +31,7 @@ body { margin: 0; }
 .app form { display: contents; }
 .soft { color: var(--soft); }
 .small { font-size: 0.89em; }
-.mine { color: var(--me); white-space: pre-wrap; }
+.app .mine { color: var(--me); white-space: pre-wrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .scene { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -85,6 +85,15 @@ body { margin: 0; }
 .group h2 { font-weight: 400; font-size: 0.89em; color: var(--soft); }
 .app .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 160px 230px; gap: 20px; align-items: center; padding: 4px 0; }
 .row span { overflow-wrap: anywhere; }
+
+/* Reading on one page */
+.reader > * { max-width: 680px; }
+.reader article { border-top: 1px solid var(--line); margin-top: 34px; padding-top: 22px; }
+.reader h2 { margin: 6px 0 16px; }
+.reader .body { white-space: pre-wrap; }
+.reader .tools { margin-top: 14px; }
+.reader .tools a { padding: 9px 0; }
+.app q { display: block; margin: 6px 0; padding-left: 12px; border-left: 2px solid var(--me); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Learned */
 .learned h1 { margin-bottom: 20px; }

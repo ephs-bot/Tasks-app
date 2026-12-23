@@ -87,7 +87,7 @@ test("an inbox conversation takes its subject from the first message and the res
     if (url.pathname.endsWith("/profile")) return { emailAddress: "me+x@example.com" };
     if (url.pathname.endsWith("/labels/INBOX")) return { threadsTotal: 40, threadsUnread: 3 };
     if (url.pathname.endsWith("/threads")) return { threads: [{ id: "t1" }], nextPageToken: "p2" };
-    return { messages: [message("a@x.com", 1, []), message("b@x.com", 2, ["UNREAD"]), message("me", 3, ["DRAFT"])] };
+    return { messages: [message("a@x.com", 1, ["INBOX"]), message("b@x.com", 2, ["UNREAD"]), message("me", 3, ["DRAFT"])] };
   });
   expect(await readInbox("token")).toEqual({
     account: "me+x@example.com",
@@ -102,6 +102,7 @@ test("an inbox conversation takes its subject from the first message and the res
         receivedAt: "1970-01-01T00:00:00.002Z",
         snippet: "Tom & Ana <3",
         unread: true,
+        inInbox: true,
         url: "https://mail.google.com/mail/?authuser=me%2Bx%40example.com#all/t1",
       },
     ],
