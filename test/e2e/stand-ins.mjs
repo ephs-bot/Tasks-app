@@ -127,6 +127,9 @@ function claude(request) {
   const paint = refOf("Hallway paint"), passport = refOf("Renew passport"), read = refOf("shorter list"), deck = refOf("Q1 roadmap"), doc = refOf("shared budget");
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 
+  if (has("i did “move the hallway shelf")) {
+    return reply({ say: "Well done.", sources: [refOf("hallway shelf")], options: [{ label: "Complete it", actions: [{ do: "complete", ref: refOf("hallway shelf") }] }] });
+  }
   if (has("yes, archive")) {
     if (!midTurn) return { calls: [["take_option", { number: 1 }]] };
     return reply({ say: "All four are out of the way.", options: [{ label: "Stop here" }] });
