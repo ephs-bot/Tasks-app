@@ -10,6 +10,7 @@ const config: Config = {
   clientSecret: "secret",
   sessionSecret: "ab".repeat(32),
   appUrl: "http://localhost:3000",
+  allowedEmail: "me@example.com",
 };
 
 type Call = { url: URL; method: string; body: string };
@@ -44,6 +45,7 @@ test("a sealed value opens only with the same key and purpose, unaltered", () =>
 test("missing and malformed settings are named", () => {
   expect(configProblems({ GOOGLE_CLIENT_ID: "x", SESSION_SECRET: "short", APP_URL: "http://localhost:3000" })).toEqual([
     "GOOGLE_CLIENT_SECRET",
+    "ALLOWED_EMAIL",
     "SESSION_SECRET (must be 64 hex characters)",
   ]);
 });

@@ -24,6 +24,7 @@ export default defineConfig({
       GOOGLE_CLIENT_SECRET: "test",
       SESSION_SECRET: "ab".repeat(32),
       APP_URL: `http://localhost:${PORT}`,
+      ALLOWED_EMAIL: "e@example.com",
       ANTHROPIC_API_KEY: "test",
     },
   },

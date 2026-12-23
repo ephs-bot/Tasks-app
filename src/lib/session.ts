@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import type { Config } from "./config";
+import { normalizeEmail, type Config } from "./config";
 import type { Undo } from "./changes";
 import type { Pending } from "./oauth";
 import { seal, unseal } from "./seal";
@@ -16,11 +16,13 @@ const options = (config: Config) => ({
 
 export async function getRefreshToken(config: Config): Promise<string | null> {
   const value = (await cookies()).get(SESSION)?.value;
-  return unseal<{ refreshToken: string }>(value, config.sessionSecret, SESSION)?.refreshToken ?? null;
+  const session = unseal<{ refreshToken: string; account?: string }>(value, config.sessionSecret, SESSION);
+  // Checked on every request, so changing ALLOWED_EMAIL locks out old sign-ins at once.
+  return session?.account === config.allowedEmail ? session.refreshToken : null;
 }
 
-export async function saveRefreshToken(config: Config, refreshToken: string): Promise<void> {
-  const value = seal({ refreshToken }, config.sessionSecret, SESSION);
+export async function saveRefreshToken(config: Config, refreshToken: string, account: string): Promise<void> {
+  const value = seal({ refreshToken, account: normalizeEmail(account) }, config.sessionSecret, SESSION);
   (await cookies()).set(SESSION, value, { ...options(config), maxAge: 60 * 60 * 24 * 180 });
 }
 

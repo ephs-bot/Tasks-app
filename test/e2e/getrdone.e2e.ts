@@ -231,6 +231,16 @@ test.describe("without Google Drive", () => {
   });
 });
 
+test.describe("with someone else's Google account", () => {
+  test.use({ kind: "stranger" });
+  test("signing in is refused and nothing is shown", async ({ page, google }) => {
+    void google;
+    await expect(page.getByText("This app belongs to someone else's Google account.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect Google" })).toBeVisible();
+    expect((await page.request.get("/api/everything")).status()).toBe(401);
+  });
+});
+
 test("another site can't make changes", async ({ request }) => {
   for (const path of ["/api/talk", "/api/undo", "/api/memory"]) {
     expect((await request.post(path, { data: {}, headers: { origin: "https://elsewhere.example" } })).status()).toBe(403);

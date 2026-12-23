@@ -29,6 +29,7 @@ function person(name) {
           task("k-doc", "Review the shared budget", 3, { assignmentInfo: { surfaceType: "DOCUMENT" } }),
         ] },
       },
+      address: name.startsWith("stranger") ? "stranger@example.com" : "e@example.com",
       drafts: [],
       memory: null,
       claudeRequests: 0,
@@ -45,7 +46,7 @@ function save(name) {
 const json = (body, status = 200) => Response.json(body, { status });
 
 function gmail(me, path, method, params, body) {
-  if (path === "profile") return json({ emailAddress: "e@example.com" });
+  if (path === "profile") return json({ emailAddress: me.address });
   if (path === "labels") return json({ labels: me.labels });
   const inbox = me.threads.filter((t) => t.labels.includes("INBOX"));
   if (path === "labels/INBOX") return json({ threadsTotal: inbox.length, threadsUnread: 1 });
