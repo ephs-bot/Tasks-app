@@ -9,6 +9,7 @@ You say what a session is for. Getrdone reads Gmail and Google Tasks, brings up 
 - **Answers:** ask about anything in your mail. The exact words an answer rests on appear beside it.
 - **Everything:** every open task and your newest emails, sorted into a few plain groups.
 - **Learned:** what it has noticed about how you work. Correct or forget any of it.
+- **Sound:** rain, wind, a coffee shop, a meditation bell or slow chords, and four keyboard sounds for typing. [Credits](public/sounds/CREDITS.md).
 - **Look:** five backgrounds and four typefaces. You can also type "candle please, with the book font".
 
 It writes a reply only when you ask, saves it as a Gmail draft, and has no code that sends email.

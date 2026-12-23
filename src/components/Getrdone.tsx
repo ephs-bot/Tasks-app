@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Everything as Data } from "@/app/api/everything/route";
 import { dayIn, type Item } from "@/lib/items";
 import { BACKGROUNDS, LOOK_COOKIE, lookFromWords, lookToCookie, slug, TYPEFACES, wantsLookMenu, type Look } from "@/lib/looks";
-import { play, SOUNDS, type Sound } from "@/lib/sound";
+import { chooseKeys, KEYS, listenForTyping, play, SOUNDS, type Keys, type Sound } from "@/lib/sound";
 import { Everything } from "./Everything";
 import { Learned } from "./Learned";
 import { fromItem, fromSource, Reader, type Reading } from "./Reader";
@@ -14,6 +14,7 @@ import { lastTurn, useTalk } from "./useTalk";
 import { WriteLine } from "./WriteLine";
 
 const STARTS = ["25 minutes, personal", "An hour of work", "Show me what I've forgotten", "Just explore"];
+const KEYS_CHOICE = "getrdone-keys";
 type Screen = "Talk" | "Everything" | "Learned";
 
 export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: string }) {
@@ -23,6 +24,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
   const [reading, setReading] = useState<Reading[] | null>(null);
   const [menu, setMenu] = useState<"look" | "sound" | null>(null);
   const [sound, setSound] = useState<Sound>("Quiet");
+  const [keys, setKeys] = useState<Keys>("Off");
   const [typing, setTyping] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
   const [data, setData] = useState<Data | null>(null);
@@ -42,8 +44,25 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
     // The date depends on where the person is, so it is only known in the browser.
     setNow(new Date());
     void load();
-    return () => play("Quiet");
+    const stopListening = listenForTyping();
+    const kept = KEYS.find((name) => name === localStorage.getItem(KEYS_CHOICE));
+    if (kept && kept !== "Off") void chooseKeys(kept).then((loaded) => loaded && setKeys(kept));
+    return () => {
+      stopListening();
+      void play("Quiet");
+    };
   }, [load]);
+
+  const changeSound = (name: Sound) => {
+    setSound(name);
+    void play(name).then((loaded) => loaded || setSound("Quiet"));
+  };
+
+  const changeKeys = (name: Keys) => {
+    setKeys(name);
+    localStorage.setItem(KEYS_CHOICE, name);
+    void chooseKeys(name).then((loaded) => loaded || setKeys("Off"));
+  };
 
   const changeLook = (change: Partial<Look>) => {
     const next = { ...look, ...change };
@@ -174,6 +193,33 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
         </section>
       )}
 
+      {menu === "sound" && (
+        <section className="bar" aria-label="Sound">
+          <div className="looks">
+            <div>
+              <h2>Background</h2>
+              <div className="faces">
+                {SOUNDS.map((name) => (
+                  <button key={name} aria-pressed={name === sound} onClick={() => changeSound(name)}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <h2>Typing</h2>
+              <div className="faces">
+                {KEYS.map((name) => (
+                  <button key={name} aria-pressed={name === keys} onClick={() => changeKeys(name)}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       <footer className={`bar${typing ? " quiet" : ""}`}>
         <nav aria-label="Main">
           {(["Talk", "Everything", "Learned"] as const).map((name) => (
@@ -182,21 +228,8 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
             </button>
           ))}
         </nav>
-        {menu === "sound" &&
-          SOUNDS.map((name) => (
-            <button
-              key={name}
-              aria-pressed={name === sound}
-              onClick={() => {
-                setSound(name);
-                play(name);
-              }}
-            >
-              {name}
-            </button>
-          ))}
         <button aria-expanded={menu === "sound"} onClick={() => setMenu(menu === "sound" ? null : "sound")}>
-          {sound === "Quiet" ? "Sound off" : sound}
+          {sound !== "Quiet" ? sound : keys !== "Off" ? "Keys" : "Sound off"}
         </button>
         <button aria-expanded={menu === "look"} onClick={() => setMenu(menu === "look" ? null : "look")}>
           Look
