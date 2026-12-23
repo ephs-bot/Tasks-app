@@ -1,6 +1,6 @@
 // Loaded into the app's server during end-to-end tests. Answers for Google and Claude, so that no real account,
 // key or money is involved. Every signed-in "person" gets their own copy of the sample data, named by their token.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const DIR = process.env.STAND_IN_DIR;
@@ -43,7 +43,10 @@ function person(name) {
 }
 function save(name) {
   mkdirSync(DIR, { recursive: true });
-  writeFileSync(join(DIR, `${name}.json`), JSON.stringify(people.get(name)));
+  // Swapped in whole, so that a test never reads half a file.
+  const file = join(DIR, `${name}.json`);
+  writeFileSync(`${file}.new`, JSON.stringify(people.get(name)));
+  renameSync(`${file}.new`, file);
 }
 const json = (body, status = 200) => Response.json(body, { status });
 
@@ -130,6 +133,12 @@ function claude(request) {
   if (has("i did “move the hallway shelf")) {
     return reply({ say: "Well done.", sources: [refOf("hallway shelf")], options: [{ label: "Complete it", actions: [{ do: "complete", ref: refOf("hallway shelf") }] }] });
   }
+  if (has("the long version")) {
+    return reply({
+      say: "The hallway has been waiting on a few small choices, and they lean on each other more than it seems. ".repeat(6), sources: [paint, refOf("hallway shelf")], ask: "Which of these comes first?",
+      options: ["Choose the colour", "Move the shelf", "Bring both back Monday", "Wait for the painter"].map((label) => ({ label, actions: label.startsWith("Bring") ? [{ do: "later", ref: paint, until: tomorrow, why: "Waiting" }] : [] })),
+    });
+  }
   if (has("yes, archive")) {
     if (!midTurn) return { calls: [["take_option", { number: 1 }]] };
     return reply({ say: "All four are out of the way.", options: [{ label: "Stop here" }] });
@@ -149,7 +158,7 @@ function claude(request) {
   }
   if (has("save it")) {
     return reply({
-      say: "Next, your passport. You haven't touched this in almost twelve weeks.", sources: [passport], ask: "Shall we make it smaller?",
+      say: `Next, [your passport](${passport}). You haven't touched this in almost twelve weeks.`, sources: [passport], ask: "Shall we make it smaller?",
       options: [
         { label: "Break it down", actions: [{ do: "add_task", title: "Post the passport form", due: tomorrow, list: "Personal" }, { do: "rename", ref: passport, title: "Finish the passport form" }] },
         { label: "It's done", actions: [{ do: "complete", ref: passport }] },
@@ -168,13 +177,13 @@ function claude(request) {
     if (textOfResults(results).includes("Boiler visit |")) return { calls: [["open_item", { ref: boiler }]] };
     // The first answer misquotes the email, which the app must refuse.
     const quote = results[0].is_error ? "The next service is due in March 2027." : "The next service is due in May.";
-    return reply({ say: "In March 2027.", sources: [boiler], quotes: [{ ref: boiler, text: quote }], options: [{ label: "Add a task", actions: [{ do: "add_task", title: "Book the boiler service", due: "2027-03-01" }] }] });
+    return reply({ say: `In March 2027, going by [Sam's email](${boiler}).`, quotes: [{ ref: boiler, text: quote }], options: [{ label: "Add a task", actions: [{ do: "add_task", title: "Book the boiler service", due: "2027-03-01" }] }] });
   }
   if (has("hallway together")) {
     const all6 = [paint, refOf("School form"), ...[1, 2, 3, 4].map((n) => refOf(`Newsletter ${n}`))];
     // The first try takes too many at once, which the app must refuse.
     if (!midTurn) return reply({ say: "All six.", options: [{ label: "Archive all six", actions: all6.map((ref) => ({ do: "archive", ref })) }] });
-    return reply({ say: results[0].is_error ? "Two things belong to the hallway." : "The app let too many through.", sources: [paint, refOf("hallway shelf")], ask: "Shall we settle the colour first?", options: [{ label: "Start with the colour" }, { label: "Not today" }] });
+    return reply({ say: results[0].is_error ? `Two things belong to the hallway: [the paint](${paint}) and [the shelf](${refOf("hallway shelf")}).` : "The app let too many through.", sources: [paint, refOf("hallway shelf")], ask: "Shall we settle the colour first?", options: [{ label: "Start with the colour" }, { label: "Not today" }] });
   }
   if (has("newsletters")) {
     const news = [1, 2, 3, 4].map((n) => refOf(`Newsletter ${n}`));
@@ -186,13 +195,13 @@ function claude(request) {
     return reply({ say: results[0].is_error ? "This one was assigned to you in a document, so I can only complete it." : "The app let a bad option through.", sources: [doc], options: [{ label: "Complete it", actions: [{ do: "complete", ref: doc }] }] });
   }
   if (has("shorter list")) return reply({ say: "This speaks to what you said about taking on less.", sources: [read], options: [{ label: "Keep the idea, archive it", actions: [{ do: "keep_idea", text: "A short list has already decided.", from: "The case for a shorter list" }, { do: "complete", ref: read }] }] });
-  if (has("away from work", "roadmap")) return reply({ say: "That one lives at work.", sources: [deck], options: [{ label: "Leave it for Monday", actions: [{ do: "set_due", ref: deck, due: tomorrow }] }] });
+  if (has("away from work", "roadmap")) return reply({ say: `[That one](${deck}) lives at work.`, sources: [deck], options: [{ label: "Leave it for Monday", actions: [{ do: "set_due", ref: deck, due: tomorrow }] }] });
   if (has("post the passport form")) return reply({ say: refOf("Post the passport form") ? "The first small step." : "I can't see it.", options: [] });
   if (has("what did i undo")) return reply({ say: textOf(last).includes("The person undid") ? "You undid that, and I know." : "I didn't hear about it.", options: [] });
   if (!midTurn && messages.length === 1) return { calls: [["open_item", { ref: paint }]] };
   if (midTurn && results.some((r) => JSON.stringify(r.content).includes("The painter can start"))) {
     return reply({
-      say: "Something that slipped. Priya is holding your paint order until you choose.", sources: [paint], ask: "Which way are you leaning?",
+      say: `Something that slipped. Priya is holding [your paint order](${paint}) until you choose.`, sources: [paint], ask: "Which way are you leaning?",
       options: [{ label: "Fog" }, { label: "Harbor Grey" }, { label: "Ask me tomorrow", actions: [{ do: "later", ref: paint, until: tomorrow, why: "You wanted to sleep on the colour" }] }, { label: "Let it go", actions: [{ do: "archive", ref: paint }] }],
       place: "You stopped at the hallway paint.",
     });
@@ -241,19 +250,23 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.hostname === "api.anthropic.com") {
     const request = JSON.parse(raw);
-    // Like the real service, refuse a conversation whose earlier messages were edited.
+    // Like the real service, refuse a conversation whose instructions, tools or earlier messages have changed.
+    const heldTo = (messages) => JSON.stringify([request.system, request.tools, messages]);
     const last = request.messages.findLast((m) => m.role === "assistant");
     for (const block of last?.content ?? []) {
       if (block.type !== "thinking") continue;
       const known = histories.get(block.signature);
-      if (known !== JSON.stringify(request.messages.slice(0, request.messages.indexOf(last)))) return json({ type: "error", error: { type: "invalid_request_error", message: "history was edited" } }, 400);
+      if (known !== heldTo(request.messages.slice(0, request.messages.indexOf(last)))) return json({ type: "error", error: { type: "invalid_request_error", message: "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation." } }, 400);
     }
-    if (textOf(request.messages.at(-1)).includes("please fail")) return json({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, 400);
+    const wanted = textOf(request.messages.at(-1)).match(/please fail: (\w+)/)?.[1];
+    if (wanted) return Response.json({ type: "error", error: { type: wanted, message: "Not this time" } }, { status: wanted === "billing_error" ? 402 : 400, headers: { "request-id": "req_standin" } });
     const answer = claude(request);
     if (answer.error) return json({ type: "error", error: { type: "invalid_request_error", message: answer.error } }, 400);
     const response = stream(answer);
     const text = await response.clone().text();
-    histories.set(text.match(/sig-\w+/)[0], JSON.stringify(request.messages));
+    histories.set(text.match(/sig-\w+/)[0], heldTo(request.messages));
+    // As if the app were updated after this reply.
+    if (textOf(request.messages.at(-1)).includes("update the app")) histories.set(text.match(/sig-\w+/)[0], "other instructions");
     return response;
   }
   return realFetch(input, init);

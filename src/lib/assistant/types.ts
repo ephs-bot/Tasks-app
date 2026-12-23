@@ -1,6 +1,7 @@
 /** What the browser and the server say to each other during a conversation. Safe to import from either side. */
 
 export type Source = {
+  ref: string;
   item: { kind: "email" | "task"; id: string };
   kind: string;
   when: string;
@@ -11,6 +12,7 @@ export type Source = {
   links: { name: string; url: string }[];
 };
 export type Turn = {
+  /** Emails and tasks are named as [words](ref), here and in ask. */
   say: string;
   ask?: string;
   sources: Source[];
@@ -42,4 +44,4 @@ export type TalkEvent =
   | { type: "say"; text: string }
   | { type: "turn"; turn: Turn }
   | { type: "state"; state: string }
-  | { type: "problem"; problem: "reconnect" | "setup" | "other"; text: string };
+  | { type: "problem"; problem: "reconnect" | "setup" | "restart" | "other"; text: string };

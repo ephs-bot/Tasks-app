@@ -81,8 +81,14 @@ test("a session: goal, draft, archive, task steps and undo", async ({ page, goog
   await heard(page, /Good (morning|afternoon|evening)/);
   await page.getByRole("button", { name: "25 minutes, personal" }).click();
   await heard(page, "Something that slipped.");
+  // Only the conversation shows, until the person taps the name of an email.
+  await expect(page.getByText("Priya Raman")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open in Gmail" })).toHaveCount(0);
+  await page.getByRole("button", { name: "your paint order" }).click();
   await expect(page.getByRole("heading", { name: "Hallway paint: Harbor Grey or Fog?" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", /mail\.google\.com.*m-paint/);
+  await nothingSpills(page);
+  await page.getByRole("button", { name: "Back to the conversation" }).click();
   await expect(page.getByText("archives this email")).toBeVisible();
   expect(labels(google(), "m-paint")).toContain("INBOX");
 
@@ -138,16 +144,17 @@ test("a group is archived after agreeing in words", async ({ page, google }) => 
 
 test("a group stays small and can be read on one page", async ({ page, google }) => {
   await say(page, "The hallway together");
-  await heard(page, "Two things belong to the hallway.");
+  await heard(page, "Two things belong to the hallway");
   await expect(page.getByText("All six.")).toHaveCount(0);
-  await page.getByRole("button", { name: "Read these on one page" }).click();
-  await heard(page, "2 to read");
+  await page.getByRole("button", { name: "the paint" }).click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await page.getByRole("button", { name: "Read all 2 on one page" }).click();
   await expect(page.locator("article")).toHaveCount(2);
   await heard(page, "Harbor Grey or Fog for the hallway?");
   await heard(page, "Move the hallway shelf before painting");
   await nothingSpills(page);
-  await page.getByRole("button", { name: "Back" }).click();
-  await heard(page, "Two things belong to the hallway.");
+  await page.getByRole("button", { name: "Back to the conversation" }).click();
+  await heard(page, "Two things belong to the hallway");
   expect(google().threads.every((t) => t.id === "m-plumber" || t.labels.includes("INBOX"))).toBe(true);
 });
 
@@ -167,7 +174,8 @@ test("the whole inbox reads as one scroll", async ({ page, google }) => {
 test("an answer shows the words it rests on", async ({ page, google }) => {
   void google;
   await say(page, "When is the boiler due?");
-  await heard(page, "In March 2027.");
+  await heard(page, "In March 2027, going by Sam's email.");
+  await page.getByRole("button", { name: "Sam's email" }).click();
   await expect(page.locator("q")).toHaveText("The next service is due in March 2027.");
   await expect(page.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", /m-plumber/);
   await nothingSpills(page);
@@ -195,7 +203,9 @@ test("completing, deleting and dating tasks", async ({ page, google }) => {
   expect(task(google(), "k-passport").deleted).toBe(true);
   await heard(page, "Good place to stop.");
   await say(page, "I'm away from work");
+  await page.getByRole("button", { name: "That one" }).click();
   await expect(page.getByRole("link", { name: "Open in SharePoint" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to the conversation" }).click();
   await pick(page, "Leave it for Monday");
   await heard(page, /Dated “Comment on the Q1 roadmap deck”/);
   expect(task(google(), "k-deck").due).toBeTruthy();
@@ -279,12 +289,16 @@ test("a failed reply can be tried again, and a reload keeps the conversation", a
   void google;
   await say(page, "Hello");
   await heard(page, "Something that slipped.");
-  await say(page, "please fail");
-  await heard(page, "Claude had trouble answering.");
+  await say(page, "please fail: invalid_request_error");
+  await heard(page, "Claude couldn't accept this conversation (invalid_request_error, req_standin).");
+  await expect(page.getByRole("button", { name: "Start a new session" })).toBeVisible();
+  await say(page, "please fail: billing_error");
+  await heard(page, "Your Anthropic credit or payment needs attention");
   await page.reload();
-  await heard(page, "Claude had trouble answering.");
+  await heard(page, "Your Anthropic credit or payment needs attention");
   await say(page, "Any newsletters?");
   await heard(page, "Four newsletters came in this week.");
+  await expect(page.getByRole("button", { name: "See the 4 I mean" })).toBeVisible();
 });
 
 test("disconnecting forgets the conversation", async ({ page, google }) => {
@@ -444,26 +458,62 @@ test("the time given to a session is shown quietly, and the bell marks its end",
 
 test("staying with one thing, then saying it is done", async ({ page, google }) => {
   await say(page, "An hour of work");
+  await heard(page, "Something that slipped.");
   await expect(page.getByText("60 minutes left")).toBeVisible();
   await page.getByRole("button", { name: "Stop the clock" }).click();
   await say(page, "The hallway together");
-  await heard(page, "Two things belong to the hallway.");
-  await page.getByRole("button", { name: "Focus on this" }).last().click();
+  await heard(page, "Two things belong to the hallway");
+  await page.getByRole("button", { name: "the shelf" }).click();
+  await page.getByRole("button", { name: "Focus on this" }).click();
   await expect(page.getByRole("heading", { name: "Move the hallway shelf before painting" })).toBeVisible();
-  await expect(page.getByText("Two things belong to the hallway.")).toHaveCount(0);
+  await expect(page.getByText(/^Two things belong to the hallway/)).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open in Google Tasks" })).toBeVisible();
   await nothingSpills(page);
   await page.getByRole("button", { name: "Give it 10 minutes" }).click();
   await expect(page.getByText("10 minutes left")).toBeVisible();
   await page.getByRole("button", { name: "Back to the page" }).click();
-  await heard(page, "Two things belong to the hallway.");
+  await heard(page, "Two things belong to the hallway");
   await expect(page.getByText("10 minutes left")).toBeVisible();
 
   // Saying so completes nothing until the person picks it.
-  await page.getByRole("button", { name: "Focus on this" }).last().click();
+  await page.getByRole("button", { name: "the shelf" }).click();
+  await page.getByRole("button", { name: "Focus on this" }).click();
   await page.getByRole("button", { name: "I did it" }).click();
   await heard(page, "Well done.");
   expect(task(google(), "k-shelf").status).toBe("needsAction");
   await pick(page, "Complete it");
   await expect.poll(() => task(google(), "k-shelf").status).toBe("completed");
 });
+
+test("a conversation goes on after the app is updated", async ({ page, google }) => {
+  void google;
+  await say(page, "Hello");
+  await heard(page, "Something that slipped.");
+  await say(page, "update the app");
+  await heard(page, "Good place to stop.");
+  await say(page, "Any newsletters?");
+  await heard(page, "Four newsletters came in this week.");
+  await say(page, "Fog");
+  await heard(page, "Priya only needs the one word.");
+});
+
+for (const [name, width, height] of [["a tablet on its side", 1180, 688], ["a tablet upright", 820, 1050], ["a small phone", 360, 600], ["a tablet with its keyboard up", 1180, 300], ["a phone with its keyboard up", 390, 380]] as const) {
+  test(`there is always a place to answer on ${name}`, async ({ page, google }) => {
+    void google;
+    await page.setViewportSize({ width, height });
+    const goal = page.getByRole("textbox", { name: "Your goal for this session" });
+    await goal.click();
+    await expect(goal).toBeInViewport({ ratio: 1 });
+    const line = page.getByRole("textbox", { name: "Keep writing" });
+    for (const words of ["25 minutes, the long version", "the long version again"]) {
+      await say(page, words);
+      await expect(page.getByRole("button", { name: /^Wait for the painter/ })).toBeEnabled();
+      await expect(line).toBeInViewport({ ratio: 1 });
+    }
+    await page.locator("main").evaluate((main) => (main.scrollTop = 0));
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await line.fill("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+    await expect(page.getByRole("button", { name: "Say it" })).toBeInViewport({ ratio: 1 });
+    await nothingSpills(page);
+  });
+}

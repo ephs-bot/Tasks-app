@@ -12,7 +12,7 @@ export type Entry =
       status?: string;
       say?: string;
       turn?: Turn;
-      problem?: { kind: "reconnect" | "setup" | "other"; text: string };
+      problem?: { kind: "reconnect" | "setup" | "restart" | "other"; text: string };
       /** What to send if the person tries again. */
       retry?: Ask;
     };
@@ -81,7 +81,7 @@ export function useTalk() {
         entries: again && last?.who === "app" ? [...s.entries.slice(0, -1), { ...fresh, results: last.results }] : [...s.entries, { who: "me", text: what.text }, fresh],
       }));
 
-      const fail = (kind: "reconnect" | "setup" | "other", text: string) =>
+      const fail = (kind: "reconnect" | "setup" | "restart" | "other", text: string) =>
         patchLast((e) => ({
           ...e,
           status: undefined,
@@ -106,6 +106,7 @@ export function useTalk() {
           signal: controller.signal,
         });
         if (response.status === 401) return fail("reconnect", "Google needs you to sign in again.");
+        if (response.status === 413) return fail("restart", "This page has grown too long. Please start a new session, and I'll pick up from here.");
         if (!response.ok || !response.body) return fail("other", "Something went wrong on my side. Try again in a moment.");
 
         let finished = false;

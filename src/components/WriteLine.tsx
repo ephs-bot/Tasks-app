@@ -1,9 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 export function WriteLine(props: { id: string; label: string; placeholder: string; go: string; busy?: boolean; onType: () => void; onSay: (text: string) => void }) {
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Older browsers can't grow a text box to fit its words on their own.
+  useLayoutEffect(() => {
+    if (!box.current || CSS.supports("field-sizing", "content")) return;
+    box.current.style.height = "auto";
+    box.current.style.height = `${box.current.scrollHeight}px`;
+  }, [text]);
   const say = () => {
     if (!text.trim() || props.busy) return;
     props.onSay(text.trim());
@@ -15,6 +22,7 @@ export function WriteLine(props: { id: string; label: string; placeholder: strin
         {props.label}
       </label>
       <textarea
+        ref={box}
         id={props.id}
         rows={1}
         autoComplete="off"

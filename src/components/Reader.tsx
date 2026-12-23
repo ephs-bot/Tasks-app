@@ -6,7 +6,7 @@ import type { Source } from "@/lib/assistant/types";
 import { dayIn, sayPast, type Item } from "@/lib/items";
 
 /** Something to read, from the conversation or from Everything. */
-export type Reading = { kind: "email" | "task"; id: string; title: string; from: string; body: string; links: { name: string; url: string }[] };
+export type Reading = { kind: "email" | "task"; id: string; title: string; from: string; body: string; quote?: string; links: { name: string; url: string }[] };
 
 const web = (url?: string) => !!url && /^https?:\/\//.test(url);
 
@@ -15,6 +15,7 @@ export const fromSource = (source: Source): Reading => ({
   title: source.title,
   from: `${source.kind}, ${source.when}`,
   body: source.body,
+  quote: source.quote,
   links: source.links,
 });
 
@@ -37,8 +38,8 @@ export function fromItem(item: Item): Reading {
 
 const AT_ONCE = 5;
 
-/** Several emails and tasks laid out one after another, to scroll through instead of opening each. */
-export function Reader({ items, busy, onTalk, onClose }: { items: Reading[]; busy: boolean; onTalk: (item: Reading) => void; onClose: () => void }) {
+/** One email or task, or several laid out one after another to scroll through. `all` is the group an opened one belongs to. */
+export function Reader({ items, all, busy, onTalk, onFocus, onAll, onClose }: { items: Reading[]; all?: Reading[]; busy: boolean; onTalk: (item: Reading) => void; onFocus: (item: Reading) => void; onAll: () => void; onClose: () => void }) {
   const [shown, setShown] = useState(AT_ONCE);
   const [emails, setEmails] = useState<Record<string, ReadEmail>>({});
   const [problem, setProblem] = useState<"reconnect" | "other" | null>(null);
@@ -72,10 +73,10 @@ export function Reader({ items, busy, onTalk, onClose }: { items: Reading[]; bus
   return (
     <main>
       <div className="page reader">
-        <h1>{items.length} to read</h1>
-        <button className="small mine" onClick={onClose}>
-          Back
+        <button className="mine" onClick={onClose}>
+          Back{all && " to the conversation"}
         </button>
+        {!all && <h1>{items.length} to read</h1>}
         {items.slice(0, shown).map((item) => {
           const email = emails[item.id];
           const text = item.kind === "task" ? item.body : email?.failed ? item.body : email?.text;
@@ -83,14 +84,18 @@ export function Reader({ items, busy, onTalk, onClose }: { items: Reading[]; bus
             <article key={`${item.kind}-${item.id}`}>
               <p className="small soft">{item.from}</p>
               <h2>{item.title}</h2>
+              {item.quote && <q>{item.quote}</q>}
               {item.kind === "email" && !email && !problem ? <p className="soft waiting">Opening…</p> : <p className="body">{text}</p>}
               {email?.failed && <p className="small soft">I couldn&apos;t open this one in full. This is how it starts.</p>}
               {!!email?.attachments.length && <p className="small soft">Attached: {email.attachments.join(", ")}</p>}
               {!!email?.earlier && <p className="small soft">{email.earlier === 1 ? "One earlier message is" : `${email.earlier} earlier messages are`} in Gmail.</p>}
               <div className="tools">
-                <button className="mine" disabled={busy} onClick={() => onTalk(item)}>
-                  Talk about this
-                </button>
+                {!all && (
+                  <button className="mine" disabled={busy} onClick={() => onTalk(item)}>
+                    Talk about this
+                  </button>
+                )}
+                <button onClick={() => onFocus(item)}>Focus on this</button>
                 {item.links.map((link) => (
                   <a key={link.url} href={link.url} target="_blank" rel="noreferrer">
                     {link.name}
@@ -114,9 +119,18 @@ export function Reader({ items, busy, onTalk, onClose }: { items: Reading[]; bus
             )}
           </div>
         )}
-        <p ref={end} className="small soft group">
-          {shown < items.length ? "More below…" : "That's all of them."}
-        </p>
+        {all ? (
+          all.length > 1 &&
+          items.length === 1 && (
+            <button className="mine group" onClick={onAll}>
+              Read all {all.length} on one page
+            </button>
+          )
+        ) : (
+          <p ref={end} className="small soft group">
+            {shown < items.length ? "More below…" : "That's all of them."}
+          </p>
+        )}
       </div>
     </main>
   );

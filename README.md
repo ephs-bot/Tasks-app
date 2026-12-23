@@ -6,7 +6,7 @@ You say what a session is for. Getrdone reads Gmail and Google Tasks, brings up 
 
 - **Talk:** the conversation. Every option says underneath what it will really do, nothing happens until you pick one, and most changes can be undone.
 - **Groups:** things that belong to one pursuit come up together, five at most. You can read them, or your whole inbox, on one scrolling page.
-- **Answers:** ask about anything in your mail. The exact words an answer rests on appear beside it.
+- **Answers:** ask about anything in your mail. Tap the name of an email or task to open it, with the exact words the answer rests on.
 - **Everything:** every open task and your newest emails, sorted into a few plain groups.
 - **Learned:** what it has noticed about how you work. Correct or forget any of it.
 - **Time:** start with "25 minutes, personal" and the minutes left are shown quietly. "Focus on this" leaves only one thing on the page while you do it.

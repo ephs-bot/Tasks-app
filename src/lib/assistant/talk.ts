@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type InboxItem, readInbox, readThread, searchMail } from "../google";
 import { capital, dayIn, emailItems, sayDay, sayPast, shorten, workPlace, type Item } from "../items";
 import type { Memory, MemoryStore } from "../memory";
+import { splitNames, withoutNames } from "../names";
 import { ReconnectError } from "../oauth";
 import { seal, unseal } from "../seal";
 import { actionSchema, describeAll, GROUP, perform, problemWith, type Action, type Places } from "./actions";
@@ -34,8 +35,8 @@ type State = {
 };
 
 const replySchema = z.object({
-  say: z.string().min(1).describe("What you want to say, in a sentence or a few"),
-  sources: z.array(z.string()).max(GROUP).optional().describe("Refs of the emails and tasks you are talking about, shown beside your words"),
+  say: z.string().min(1).describe("What you want to say, in a sentence or a few. Name an email or task as [words](ref), such as: Priya is holding [your paint order](e3)."),
+  sources: z.array(z.string()).max(GROUP).optional().describe("Refs of the emails and tasks you are talking about, which the person can open"),
   quotes: z
     .array(z.object({ ref: z.string(), text: z.string().min(1).max(400) }))
     .max(GROUP)
@@ -75,6 +76,7 @@ const TOOLS: Anthropic.ToolUnion[] = [
 ];
 
 class Stopped extends Error {}
+class PageFull extends Stopped {}
 
 /** Runs one turn and reports it as it happens. */
 export async function talk(
@@ -240,7 +242,7 @@ export async function talk(
         if (problems.length) {
           results[replyIndex] = { ...results[replyIndex], is_error: true, content: `Not shown. Fix this and reply again:\n${problems.join("\n")}` };
         } else {
-          place = reply.place;
+          place = reply.place && withoutNames(reply.place);
           turn = show(reply, current, today, request.timeZone, noted);
           Object.assign(current, {
             owed: results,
@@ -294,8 +296,35 @@ const plain = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]
 
 const nextRef = (items: Item[], kind: Item["kind"]) => `${kind[0]}${items.filter((i) => i.kind === kind).length + 1}`;
 
-/** One request to Claude, streaming what it says as it writes it. */
+/**
+ * Claude's earlier thinking only counts under the exact instructions and tools it was written with,
+ * and an update to this app can change those while a conversation is open. The conversation then goes
+ * on without that thinking. Everything that was said and done stays.
+ */
 async function ask(client: Anthropic, messages: Message[], emit: (event: TalkEvent) => void, signal?: AbortSignal) {
+  try {
+    return await askOnce(client, messages, emit, signal);
+  } catch (error) {
+    if (!(error instanceof Anthropic.BadRequestError) || !forgetThinking(messages)) throw error;
+    return askOnce(client, messages, emit, signal);
+  }
+}
+
+/** Takes the thinking out of a conversation, in place. Says whether there was any. */
+export function forgetThinking(messages: Message[]): boolean {
+  let found = false;
+  messages.forEach((message, index) => {
+    if (message.role !== "assistant" || typeof message.content === "string") return;
+    const kept = message.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking");
+    if (kept.length === message.content.length) return;
+    found = true;
+    messages[index] = { ...message, content: kept.length ? kept : [{ type: "text", text: "(Thinking.)" }] };
+  });
+  return found;
+}
+
+/** One request to Claude, streaming what it says as it writes it. */
+async function askOnce(client: Anthropic, messages: Message[], emit: (event: TalkEvent) => void, signal?: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
     const stream = client.messages.stream(
       {
@@ -316,13 +345,13 @@ async function ask(client: Anthropic, messages: Message[], emit: (event: TalkEve
     });
     stream.on("inputJson", (_, snapshot) => {
       const say = calling === "reply" && (snapshot as { say?: unknown } | undefined)?.say;
-      if (typeof say === "string" && say) emit({ type: "say", text: say });
+      if (typeof say === "string" && say) emit({ type: "say", text: withoutNames(say) });
     });
     try {
       const message = await stream.finalMessage();
       if (message.stop_reason === "refusal") throw new Stopped("I can't help with that one. Shall we look at something else?");
       if (message.stop_reason === "max_tokens") throw new Stopped("That ran too long for me. Could we take a smaller piece?");
-      if (message.stop_reason === "model_context_window_exceeded") throw new Stopped("This page is full. Please start a new session, and I'll pick up from here.");
+      if (message.stop_reason === "model_context_window_exceeded") throw new PageFull("This page is full. Please start a new session, and I'll pick up from here.");
       return message;
     } catch (error) {
       // Only unreadable JSON or a dropped connection is worth asking again; the SDK has already retried the rest.
@@ -331,12 +360,16 @@ async function ask(client: Anthropic, messages: Message[], emit: (event: TalkEve
   }
 }
 
+/** Everything a reply is about: what it lists, and what it names in passing. */
+const sourcesOf = (reply: z.infer<typeof replySchema>) => [...new Set([...(reply.sources ?? []), ...splitNames(`${reply.say}\n${reply.ask ?? ""}`).flatMap((part) => part.ref ?? [])])];
+
 function check(reply: z.infer<typeof replySchema>, state: State): string[] {
   const known = (ref: string) => state.items.some((i) => i.ref === ref);
-  const problems = (reply.sources ?? []).filter((ref) => !known(ref)).map((ref) => `sources: ${ref} doesn't exist`);
+  const problems = sourcesOf(reply).filter((ref) => !known(ref)).map((ref) => `${ref} doesn't exist`);
+  if (sourcesOf(reply).length > GROUP) problems.push(`That is about more than ${GROUP} emails or tasks. Take fewer at a time`);
   if (reply.draft && state.items.find((i) => i.ref === reply.draft!.ref)?.kind !== "email") problems.push("draft.ref must be an email");
   for (const { ref, text } of reply.quotes ?? []) {
-    if (!reply.sources?.includes(ref)) problems.push(`quotes: ${ref} must be listed in sources`);
+    if (!sourcesOf(reply).includes(ref)) problems.push(`quotes: ${ref} must be listed in sources`);
     else if (!readOf(ref, state).includes(plain(text))) problems.push(`quotes: those aren't the exact words of ${ref}. Open it and copy them, or leave the quote out`);
   }
   for (const option of reply.options ?? []) {
@@ -352,12 +385,13 @@ function check(reply: z.infer<typeof replySchema>, state: State): string[] {
 
 function show(reply: z.infer<typeof replySchema>, state: State, today: string, timeZone: string, noted: string[]): Turn {
   const find = (ref: string) => state.items.find((i) => i.ref === ref)!;
+  const sources = sourcesOf(reply);
   return {
     say: reply.say,
     ask: reply.ask || undefined,
-    sources: (reply.sources ?? []).map((ref) => ({ ...sourceOf(find(ref), today, timeZone), quote: reply.quotes?.find((q) => q.ref === ref)?.text })),
+    sources: sources.map((ref) => ({ ...sourceOf(find(ref), today, timeZone), quote: reply.quotes?.find((q) => q.ref === ref)?.text })),
     draft: reply.draft && { to: find(reply.draft.ref).where, text: reply.draft.text },
-    options: (reply.options ?? []).map(({ label, actions = [] }) => ({ label, effect: describeAll(actions, state.items, today, reply.sources?.length === 1 ? reply.sources[0] : undefined) })),
+    options: (reply.options ?? []).map(({ label, actions = [] }) => ({ label, effect: describeAll(actions, state.items, today, sources.length === 1 ? sources[0] : undefined) })),
     noted,
   };
 }
@@ -368,6 +402,7 @@ function sourceOf(item: Item, today: string, timeZone: string): Source {
   const link = web(item.link);
   const own = web(item.url);
   return {
+    ref: item.ref,
     item: { kind: item.kind, id: item.id },
     kind: item.kind === "email" ? `Email from ${item.where}` : `Google Task, ${item.where}`,
     when: item.due ? `For ${sayDay(item.due, today)}` : item.kind === "email" ? capital(day) : `Last touched ${day}`,
@@ -401,17 +436,25 @@ async function openItem(token: string, item: Item): Promise<string> {
 
 /** Turns a failure into something the person can act on. */
 export function explain(error: unknown): Extract<TalkEvent, { type: "problem" }> {
+  const restart = (text: string) => ({ type: "problem" as const, problem: "restart" as const, text });
   const other = (text: string) => ({ type: "problem" as const, problem: "other" as const, text });
   const setup = (text: string) => ({ type: "problem" as const, problem: "setup" as const, text });
   if (error instanceof ReconnectError) return { type: "problem", problem: "reconnect", text: "Google needs you to sign in again." };
+  if (error instanceof PageFull) return restart(error.message);
   if (error instanceof Stopped) return other(error.message);
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return setup("The Anthropic key isn't accepted. Check ANTHROPIC_API_KEY.");
   if (error instanceof Anthropic.NotFoundError) return setup(`Your Anthropic account can't use ${MODEL}.`);
+  if (error instanceof Anthropic.APIError && (error.type === "billing_error" || error.errorCode === "enforced_spend_limit_reached" || /credit balance/i.test(error.message)))
+    return setup("Your Anthropic credit or payment needs attention, or you've reached your spending limit. Check Billing and Limits in the Claude Console (platform.claude.com), then try again.");
   if (error instanceof Anthropic.RateLimitError) return other("I've been asked to slow down. Give it a minute, then try again.");
   if (error instanceof Anthropic.APIConnectionError) return other("I couldn't reach Claude. Try again in a moment.");
   if (error instanceof Anthropic.APIError) {
-    if (/credit balance/i.test(error.message)) return setup("Your Anthropic credit has run out. Add more in the Claude Console, then try again.");
-    return other("Claude had trouble answering. Try again in a moment.");
+    // The kind and the request number say what happened without showing anything from the conversation.
+    const reference = [error.type ?? error.status, error.requestID].filter(Boolean).join(", ");
+    if (error.status === 413) return restart("This page has grown too long for Claude. Please start a new session, and I'll pick up from here.");
+    if (error.type === "overloaded_error") return other("Claude is very busy right now. Give it a minute, then try again.");
+    if (error.type === "invalid_request_error" || error.status === 400) return restart(`Claude couldn't accept this conversation (${reference}). Trying again won't help, but a new session should.`);
+    return other(`Claude had a problem on its side (${reference}). Try again in a minute.`);
   }
   return other("Something went wrong on my side. Try again in a moment.");
 }

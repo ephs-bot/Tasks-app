@@ -58,7 +58,7 @@ export function problemWith(action: Action, items: Item[], places: Places, hasDr
 
 /**
  * What an option will really do, written by the app and not by the model, so the person can trust it.
- * `about` is the one item shown beside the words, which needs no name.
+ * `about` is the one item the words are about, which needs no name.
  */
 export function describe(action: Action, items: Item[], today: string, about?: string): string {
   const item = "ref" in action ? items.find((i) => i.ref === action.ref) : undefined;
