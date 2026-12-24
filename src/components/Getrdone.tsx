@@ -22,7 +22,6 @@ const STARTS = ["25 minutes, personal", "An hour of work", "Show me what I've fo
 type Screen = "Talk" | "Everything" | "Learned";
 
 export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: string }) {
-  const app = useShownHeight();
   /** What the last load learned of the inbox, and the load under way. A conversation waits for it rather than reading everything twice. */
   const known = useRef<string>(undefined);
   const loading = useRef<Promise<void>>(undefined);
@@ -33,6 +32,7 @@ export function Getrdone({ look: firstLook, alert }: { look: Look; alert?: strin
     }, []),
   );
   const [look, setLook] = useState(firstLook);
+  const app = useShownHeight(look.background);
   const [screen, setScreen] = useState<Screen>("Talk");
   const [reading, setReading] = useState<{ items: Reading[]; all?: Reading[] } | null>(null);
   const [menu, setMenu] = useState<"look" | "sound" | null>(null);
