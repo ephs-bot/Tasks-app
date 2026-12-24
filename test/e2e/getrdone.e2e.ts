@@ -518,3 +518,83 @@ for (const [name, width, height] of [["a tablet on its side", 1180, 688], ["a ta
     await nothingSpills(page);
   });
 }
+
+test.describe("on an iPad", () => {
+  /** Stands in for what Safari says can be seen, which a desktop browser never changes for a keyboard. */
+  const seen = (page: Page, height: number, offsetTop = 0, tell = true) =>
+    page.evaluate(([height, offsetTop, tell]) => {
+      Object.assign(window.visualViewport!, { height, offsetTop });
+      if (tell) window.visualViewport!.dispatchEvent(new Event("resize"));
+    }, [height, offsetTop, tell] as const);
+  const bottomOf = (page: Page) => page.getByRole("textbox", { name: "Keep writing" }).evaluate((line) => line.getBoundingClientRect().bottom);
+  /** The app reaches every edge of the window, and the page behind it is the same color. */
+  const nothingWhite = async (page: Page) =>
+    expect(await page.evaluate(() => {
+      const app = document.querySelector(".app")!;
+      const { top, bottom } = app.getBoundingClientRect();
+      return [top, bottom >= innerHeight, getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(app).backgroundColor];
+    })).toEqual([0, true, true]);
+
+  test.beforeEach(async ({ page, google }) => {
+    void google;
+    await page.setViewportSize({ width: 1180, height: 688 });
+    await page.addInitScript(() => {
+      const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 });
+      window.addEventListener("resize", () => (view.height = innerHeight));
+      Object.defineProperty(window, "visualViewport", { value: view });
+    });
+    await page.reload();
+    await say(page, "25 minutes, the long version");
+    await expect(page.getByRole("button", { name: /^Wait for the painter/ })).toBeEnabled();
+    await page.getByRole("textbox", { name: "Keep writing" }).click();
+  });
+
+  test("an on-screen keyboard opens and closes", async ({ page }) => {
+    await seen(page, 280);
+    await expect.poll(() => bottomOf(page)).toBeLessThanOrEqual(280);
+    await nothingWhite(page);
+    // Safari may move the page as well.
+    await seen(page, 280, 150);
+    await expect.poll(() => bottomOf(page)).toBeGreaterThan(280);
+    expect(await bottomOf(page)).toBeLessThanOrEqual(430);
+    await nothingWhite(page);
+    // It closes, and Safari changes its numbers without saying so.
+    await seen(page, 688, 0, false);
+    await page.getByRole("textbox", { name: "Keep writing" }).blur();
+    await expect.poll(() => bottomOf(page)).toBeGreaterThan(560);
+    await nothingWhite(page);
+  });
+
+  test("a keyboard that is said to be there but isn't", async ({ page }) => {
+    const line = page.getByRole("textbox", { name: "Keep writing" });
+    await seen(page, 280);
+    await expect.poll(() => bottomOf(page)).toBeLessThanOrEqual(280);
+    await line.press("Shift+I");
+    await expect.poll(() => bottomOf(page)).toBeGreaterThan(560);
+    // Coming back to the line doesn't bring the gap back.
+    await line.blur();
+    await line.focus();
+    await seen(page, 280);
+    await page.waitForTimeout(1100);
+    expect(await bottomOf(page)).toBeGreaterThan(560);
+    await nothingWhite(page);
+    // An on-screen keyboard does open later, and Safari moves the page for it.
+    await seen(page, 280, 100);
+    await expect.poll(() => bottomOf(page)).toBeLessThanOrEqual(380);
+    // A touch below it shows that it has gone.
+    await page.mouse.click(20, 600);
+    await expect.poll(() => bottomOf(page)).toBeGreaterThan(560);
+  });
+
+  test("without a place to write chosen, and after turning or sharing the screen", async ({ page }) => {
+    await page.getByRole("textbox", { name: "Keep writing" }).blur();
+    await seen(page, 280);
+    await page.waitForTimeout(1100);
+    expect(await bottomOf(page)).toBeGreaterThan(560);
+    for (const [width, height] of [[820, 1050], [507, 688], [1180, 688]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => Math.abs((await bottomOf(page)) - height + 65)).toBeLessThanOrEqual(65);
+      await nothingWhite(page);
+    }
+  });
+});
